@@ -1,0 +1,55 @@
+# Go build artifacts
+/bin/
+/build/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Go caches and local workspace files
+.gocache/
+.gomodcache/
+go.work
+go.work.sum
+
+# Tests, coverage, and profiling
+/coverage/
+coverage.out
+coverage.html
+coverage.xml
+*.coverprofile
+*.prof
+*.pprof
+*.trace
+
+# Dependencies
+vendor/
+
+# IDE/project files
+.idea/
+.vscode/
+.fleet/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs and temporary files
+*.log
+/.cache/
+/tmp/
+/temp/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
