@@ -120,6 +120,87 @@ func TestParseWebhookSupportsEveryEventType(t *testing.T) {
 	}
 }
 
+func TestParseWebhookSupportsNewCardOperationEvents(t *testing.T) {
+	privateKey := generateWebhookKey(t)
+	cases := []struct {
+		name      string
+		eventType WebhookEventType
+		body      string
+		check     func(t *testing.T, payload any)
+	}{
+		{
+			name:      "recharge transaction",
+			eventType: WebhookEventTypeCardTransactions,
+			body:      `{"memberCardTransactionId":"31","memberCardId":"5","cardType":"RECHARGE","status":"SUCCESS","settleStatus":"SETTLED","settleTime":"2026-08-31T11:15:30","currencyCode":"USD"}`,
+			check: func(t *testing.T, payload any) {
+				value, ok := payload.(TransactionWebhook)
+				if !ok || value.MemberCardTransactionID != "31" || value.CardType != CardTypeRecharge || value.SettleStatus != SettleStatusSettled || value.SettleTime != LocalDateTime("2026-08-31T11:15:30") {
+					t.Fatalf("payload = %#v", payload)
+				}
+			},
+		},
+		{
+			name:      "card settlement",
+			eventType: WebhookEventTypeCardSettleStatus,
+			body:      `{"sharedAccountTransactionId":"21","cardType":"SHARED","memberCardId":"5","status":"SUCCESS","settleStatus":"SETTLED","settleTime":"2026-08-31T11:15:30"}`,
+			check: func(t *testing.T, payload any) {
+				value, ok := payload.(TransactionWebhook)
+				if !ok || value.SharedAccountTransactionID != "21" || value.CardType != CardTypeShared || value.SettleStatus != SettleStatusSettled {
+					t.Fatalf("payload = %#v", payload)
+				}
+			},
+		},
+		{
+			name:      "recharge status",
+			eventType: WebhookEventTypeCardRechargeStatus,
+			body:      `{"memberCardOperationRecordId":601,"memberCardId":5,"cardType":"RECHARGE","operationType":"RECHARGE","amount":25,"status":"SUCCESS","updateTime":"2026-08-31T10:15:30"}`,
+			check: func(t *testing.T, payload any) {
+				value, ok := payload.(RechargeCardTransferStatusWebhook)
+				if !ok || value.MemberCardOperationRecordID != 601 || value.OperationType != "RECHARGE" || value.Status != "SUCCESS" {
+					t.Fatalf("payload = %#v", payload)
+				}
+			},
+		},
+		{
+			name:      "withdraw status",
+			eventType: WebhookEventTypeCardWithdrawStatus,
+			body:      `{"memberCardOperationRecordId":602,"memberCardId":5,"cardType":"RECHARGE","operationType":"WITHDRAW","status":"FAIL","message":"declined","updateTime":"2026-08-31T10:15:30"}`,
+			check: func(t *testing.T, payload any) {
+				value, ok := payload.(RechargeCardTransferStatusWebhook)
+				if !ok || value.MemberCardOperationRecordID != 602 || value.OperationType != "WITHDRAW" || value.Message != "declined" {
+					t.Fatalf("payload = %#v", payload)
+				}
+			},
+		},
+		{
+			name:      "limit status",
+			eventType: WebhookEventTypeCardLimitStatus,
+			body:      `{"memberCardOperationRecordId":603,"memberCardId":5,"cardType":"RECHARGE","operationType":"MODIFY_LIMITS","status":"SUCCESS","message":"limit updated","updateTime":"2026-09-01T10:15:30"}`,
+			check: func(t *testing.T, payload any) {
+				value, ok := payload.(RechargeCardTransferStatusWebhook)
+				if !ok || value.MemberCardOperationRecordID != 603 || value.OperationType != "MODIFY_LIMITS" || value.Status != "SUCCESS" {
+					t.Fatalf("payload = %#v", payload)
+				}
+			},
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			rawBody := []byte(testCase.body)
+			signature, err := Sign(rawBody, privateKey)
+			if err != nil {
+				t.Fatalf("Sign: %v", err)
+			}
+			event, err := ParseWebhook(string(testCase.eventType), "event-1", rawBody, signature, &privateKey.PublicKey)
+			if err != nil {
+				t.Fatalf("ParseWebhook: %v", err)
+			}
+			testCase.check(t, event.Payload)
+		})
+	}
+}
+
 func TestParseWebhookWithPEMAndTextVerification(t *testing.T) {
 	privateKey := generateWebhookKey(t)
 	publicDER, err := x509.MarshalPKIXPublicKey(&privateKey.PublicKey)

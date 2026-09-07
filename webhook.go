@@ -18,8 +18,12 @@ type WebhookEventType string
 
 const (
 	WebhookEventTypeCardTransactions              WebhookEventType = "CARD_TRANSACTIONS"
+	WebhookEventTypeCardSettleStatus              WebhookEventType = "CARD_SETTLE_STATUS"
 	WebhookEventTypeCardStatus                    WebhookEventType = "CARD_STATUS"
 	WebhookEventTypeCardOpenStatus                WebhookEventType = "CARD_OPEN_STATUS"
+	WebhookEventTypeCardRechargeStatus            WebhookEventType = "CARD_RECHARGE_STATUS"
+	WebhookEventTypeCardWithdrawStatus            WebhookEventType = "CARD_WITHDRAW_STATUS"
+	WebhookEventTypeCardLimitStatus               WebhookEventType = "CARD_LIMIT_STATUS"
 	WebhookEventTypeSharedAccountOpenStatus       WebhookEventType = "SHARED_ACCOUNT_OPEN_STATUS"
 	WebhookEventTypeSharedAccountFundTransactions WebhookEventType = "SHARE_ACCOUNT_FUND_TRANSACTIONS"
 )
@@ -27,8 +31,12 @@ const (
 // Short aliases keep event switches readable while preserving explicit exported names above.
 const (
 	CardTransactionsEvent              = WebhookEventTypeCardTransactions
+	CardSettleStatusEvent              = WebhookEventTypeCardSettleStatus
 	CardStatusEvent                    = WebhookEventTypeCardStatus
 	CardOpenStatusEvent                = WebhookEventTypeCardOpenStatus
+	CardRechargeStatusEvent            = WebhookEventTypeCardRechargeStatus
+	CardWithdrawStatusEvent            = WebhookEventTypeCardWithdrawStatus
+	CardLimitStatusEvent               = WebhookEventTypeCardLimitStatus
 	SharedAccountOpenStatusEvent       = WebhookEventTypeSharedAccountOpenStatus
 	SharedAccountFundTransactionsEvent = WebhookEventTypeSharedAccountFundTransactions
 )
@@ -173,8 +181,12 @@ func decodeWebhookPayload(eventType WebhookEventType, rawBody []byte) (any, erro
 		payload = new(CardStatusWebhook)
 	case WebhookEventTypeSharedAccountOpenStatus:
 		payload = new(SharedAccountOpenStatusWebhook)
-	case WebhookEventTypeCardTransactions, WebhookEventTypeSharedAccountFundTransactions:
+	case WebhookEventTypeCardTransactions, WebhookEventTypeCardSettleStatus,
+		WebhookEventTypeSharedAccountFundTransactions:
 		payload = new(TransactionWebhook)
+	case WebhookEventTypeCardRechargeStatus, WebhookEventTypeCardWithdrawStatus,
+		WebhookEventTypeCardLimitStatus:
+		payload = new(RechargeCardTransferStatusWebhook)
 	default:
 		return nil, webhookError(fmt.Sprintf("Unsupported webhook event: %s", eventType), nil)
 	}
@@ -192,8 +204,12 @@ func webhookPayloadTypeName(eventType WebhookEventType) string {
 		return "CardStatusWebhook"
 	case WebhookEventTypeSharedAccountOpenStatus:
 		return "SharedAccountOpenStatusWebhook"
-	case WebhookEventTypeCardTransactions, WebhookEventTypeSharedAccountFundTransactions:
+	case WebhookEventTypeCardTransactions, WebhookEventTypeCardSettleStatus,
+		WebhookEventTypeSharedAccountFundTransactions:
 		return "TransactionWebhook"
+	case WebhookEventTypeCardRechargeStatus, WebhookEventTypeCardWithdrawStatus,
+		WebhookEventTypeCardLimitStatus:
+		return "RechargeCardTransferStatusWebhook"
 	default:
 		return "Webhook"
 	}
@@ -209,6 +225,8 @@ func dereferenceWebhookPayload(value any) any {
 		return *payload
 	case *TransactionWebhook:
 		return *payload
+	case *RechargeCardTransferStatusWebhook:
+		return *payload
 	default:
 		return value
 	}
@@ -217,8 +235,12 @@ func dereferenceWebhookPayload(value any) any {
 func isSupportedWebhookEvent(eventType WebhookEventType) bool {
 	switch eventType {
 	case WebhookEventTypeCardTransactions,
+		WebhookEventTypeCardSettleStatus,
 		WebhookEventTypeCardStatus,
 		WebhookEventTypeCardOpenStatus,
+		WebhookEventTypeCardRechargeStatus,
+		WebhookEventTypeCardWithdrawStatus,
+		WebhookEventTypeCardLimitStatus,
 		WebhookEventTypeSharedAccountOpenStatus,
 		WebhookEventTypeSharedAccountFundTransactions:
 		return true

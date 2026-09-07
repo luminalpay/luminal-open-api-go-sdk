@@ -74,7 +74,7 @@ type sandboxWebhookWaiter struct {
 	err    error
 }
 
-const sandboxWebhookQueryTimeout = 120 * time.Second
+const sandboxWebhookQueryTimeout = 30 * time.Second
 
 func primeAuth(t *testing.T, ctx context.Context, client *openapisdk.Client, state *sandboxState) {
 	fresh := mustGetToken(t, client)
@@ -102,7 +102,7 @@ func testAuthGetTokenAgain(t *testing.T, _ context.Context, _ *openapisdk.Client
 	}
 }
 
-func TestSandboxAllAPIs(t *testing.T) {
+func TestShareCardSandboxAllAPIs(t *testing.T) {
 	ctx := context.Background()
 
 	client := newSandboxBaseClient(t)
@@ -698,7 +698,7 @@ func sandboxCardStatus(t *testing.T, ctx context.Context, client *openapisdk.Cli
 	return string(result.List[0].Status)
 }
 
-func TestSandboxWebhookWaiterCachesEarlyEvent(t *testing.T) {
+func TestShareCardSandboxWebhookWaiterCachesEarlyEvent(t *testing.T) {
 	waiter := newSandboxWebhookWaiter()
 	waiter.publish("event:1", 1)
 	value, err := waiter.wait(t, context.Background(), "event:1")

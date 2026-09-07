@@ -301,6 +301,13 @@ type SharedAccountBalanceRequest struct {
 	Amount                Decimal `json:"amount,omitempty"`
 }
 
+// SharedAccountCancelRequest cancels a shared account after verification.
+type SharedAccountCancelRequest struct {
+	MemberSharedAccountID int64  `json:"memberSharedAccountId,omitempty"`
+	Remark                string `json:"remark,omitempty"`
+	VerifyCode            string `json:"verifyCode,omitempty"`
+}
+
 // SharedAccountTransactionIDResponse contains a submitted transaction ID.
 type SharedAccountTransactionIDResponse struct {
 	SharedAccountTransactionID string `json:"sharedAccountTransactionId"`
@@ -324,17 +331,19 @@ type SharedAccountTransactionsRequest struct {
 
 // SharedAccountTransactionResponse describes one shared-account transaction.
 type SharedAccountTransactionResponse struct {
-	SharedAccountTransactionID int64       `json:"sharedAccountTransactionId"`
-	MemberSharedAccountID      int64       `json:"memberSharedAccountId"`
-	MemberCardID               int64       `json:"memberCardId"`
-	MaskCardNo                 string      `json:"maskCardNo"`
-	OrderNo                    string      `json:"orderNo"`
-	OriginalOrderNo            string      `json:"originalOrderNo"`
-	AccountBalance             Decimal     `json:"accountBalance"`
-	Balance                    Decimal     `json:"balance"`
-	BeforeBalance              Decimal     `json:"beforeBalance"`
-	BeforeAccountBalance       Decimal     `json:"beforeAccountBalance"`
-	Status                     TradeStatus `json:"status"`
+	SharedAccountTransactionID int64         `json:"sharedAccountTransactionId"`
+	MemberSharedAccountID      int64         `json:"memberSharedAccountId"`
+	MemberCardID               int64         `json:"memberCardId"`
+	MaskCardNo                 string        `json:"maskCardNo"`
+	OrderNo                    string        `json:"orderNo"`
+	OriginalOrderNo            string        `json:"originalOrderNo"`
+	AccountBalance             Decimal       `json:"accountBalance"`
+	Balance                    Decimal       `json:"balance"`
+	BeforeBalance              Decimal       `json:"beforeBalance"`
+	BeforeAccountBalance       Decimal       `json:"beforeAccountBalance"`
+	Status                     TradeStatus   `json:"status"`
+	SettleStatus               SettleStatus  `json:"settleStatus"`
+	SettleTime                 LocalDateTime `json:"settleTime"`
 	// Type is a server-defined string. Keep it open-ended like the Java SDK.
 	Type              string          `json:"type"`
 	TradeType         MemberTradeType `json:"tradeType"`
@@ -372,6 +381,8 @@ type CardBinResponse struct {
 	CardBin             string           `json:"cardBin"`
 	CardOrganization    CardOrganization `json:"cardOrganization"`
 	ApplicableScenarios string           `json:"applicableScenarios"`
+	CustomCardholder    int              `json:"customCardholder"`
+	CanLimit            int              `json:"canLimit"`
 }
 
 // IssueCardRequest contains card-issuance parameters.
@@ -382,8 +393,58 @@ type IssueCardRequest struct {
 	CardName              string   `json:"cardName,omitempty"`
 	CardType              CardType `json:"cardType,omitempty"`
 	MemberSharedAccountID int64    `json:"memberSharedAccountId,omitempty"`
+	DailyLimit            Decimal  `json:"dailyLimit,omitempty"`
 	MonthLimit            Decimal  `json:"monthLimit,omitempty"`
 	RechargeAmount        Decimal  `json:"rechargeAmount,omitempty"`
+	CardHolderID          int64    `json:"cardHolderId,omitempty"`
+}
+
+// MemberCardRechargeRequest funds a recharge card.
+type MemberCardRechargeRequest struct {
+	MemberCardID int64   `json:"memberCardId,omitempty"`
+	Amount       Decimal `json:"amount,omitempty"`
+	Remark       string  `json:"remark,omitempty"`
+}
+
+// MemberCardWithdrawRequest withdraws funds from a recharge card.
+type MemberCardWithdrawRequest struct {
+	MemberCardID int64   `json:"memberCardId,omitempty"`
+	Amount       Decimal `json:"amount,omitempty"`
+	Remark       string  `json:"remark,omitempty"`
+}
+
+// RechargeCardOperationRecordRequest filters card operation records.
+// At least one of MemberCardOperationRecordID or MemberCardID should be set.
+type RechargeCardOperationRecordRequest struct {
+	PageNo                      int   `json:"pageNo,omitempty"`
+	PageSize                    int   `json:"pageSize,omitempty"`
+	MemberCardOperationRecordID int64 `json:"memberCardOperationRecordId,omitempty"`
+	MemberCardID                int64 `json:"memberCardId,omitempty"`
+}
+
+// NewRechargeCardOperationRecordRequest creates a lookup request for one operation record.
+func NewRechargeCardOperationRecordRequest(operationRecordID int64) RechargeCardOperationRecordRequest {
+	return RechargeCardOperationRecordRequest{
+		PageNo:                      1,
+		PageSize:                    10,
+		MemberCardOperationRecordID: operationRecordID,
+	}
+}
+
+// RechargeCardOperationRecordResponse describes a card funding, withdrawal,
+// or limit-modification operation.
+type RechargeCardOperationRecordResponse struct {
+	MemberCardOperationRecordID int64        `json:"memberCardOperationRecordId"`
+	MemberCardID                int64        `json:"memberCardId"`
+	CardType                    CardType     `json:"cardType"`
+	OperationType               string       `json:"operationType"`
+	Amount                      Decimal      `json:"amount"`
+	CurrencyCode                CurrencyCode `json:"currencyCode"`
+	Balance                     Decimal      `json:"balance"`
+	Status                      string       `json:"status"`
+	Message                     string       `json:"message"`
+	CreateTime                  int64        `json:"createTime"`
+	UpdateTime                  int64        `json:"updateTime"`
 }
 
 // MemberCardPageRequest filters issued cards.
@@ -410,6 +471,9 @@ type MemberCardResponse struct {
 	CurrencyCode          CurrencyCode  `json:"currencyCode"`
 	Balance               Decimal       `json:"balance"`
 	TotalLimit            Decimal       `json:"totalLimit"`
+	DailyLimit            Decimal       `json:"dailyLimit"`
+	MonthLimit            Decimal       `json:"monthLimit"`
+	CanLimit              int           `json:"canLimit"`
 	Status                CardStatus    `json:"status"`
 	Cardholder            string        `json:"cardholder"`
 	FreezeTime            LocalDateTime `json:"freezeTime"`
@@ -450,6 +514,7 @@ type CardTransactionsRequest struct {
 
 // CardTransactionResponse describes one card transaction.
 type CardTransactionResponse struct {
+	MemberCardTransactionID    int64           `json:"memberCardTransactionId"`
 	SharedAccountTransactionID int64           `json:"sharedAccountTransactionId"`
 	MemberSharedAccountID      int64           `json:"memberSharedAccountId"`
 	MemberCardID               int64           `json:"memberCardId"`
@@ -461,6 +526,8 @@ type CardTransactionResponse struct {
 	BeforeBalance              Decimal         `json:"beforeBalance"`
 	BeforeAccountBalance       Decimal         `json:"beforeAccountBalance"`
 	Status                     TradeStatus     `json:"status"`
+	SettleStatus               SettleStatus    `json:"settleStatus"`
+	SettleTime                 LocalDateTime   `json:"settleTime"`
 	Type                       string          `json:"type"`
 	TradeType                  MemberTradeType `json:"tradeType"`
 	Direction                  int             `json:"direction"`
@@ -488,8 +555,13 @@ type CardLimitResponse struct {
 
 // CardLimitUpdateRequest changes a card limit.
 type CardLimitUpdateRequest struct {
-	MemberCardID int64   `json:"memberCardId,omitempty"`
-	TotalLimit   Decimal `json:"totalLimit,omitempty"`
+	MemberCardID int64 `json:"memberCardId,omitempty"`
+	// CardType is retained for source compatibility with earlier SDK snapshots.
+	// The server infers the card type from MemberCardID, so this field is never sent.
+	CardType   string  `json:"-"`
+	DailyLimit Decimal `json:"dailyLimit,omitempty"`
+	MonthLimit Decimal `json:"monthLimit,omitempty"`
+	TotalLimit Decimal `json:"totalLimit,omitempty"`
 }
 
 // IssueCardDetailsRequest selects one issuance task.
@@ -568,6 +640,8 @@ type SharedAccountOpenStatusWebhook struct {
 
 // TransactionWebhook is shared by card and shared-account transaction events.
 type TransactionWebhook struct {
+	MemberCardTransactionID    string          `json:"memberCardTransactionId"`
+	CardType                   CardType        `json:"cardType"`
 	SharedAccountTransactionID string          `json:"sharedAccountTransactionId"`
 	MemberSharedAccountID      string          `json:"memberSharedAccountId"`
 	MemberCardID               string          `json:"memberCardId"`
@@ -579,6 +653,8 @@ type TransactionWebhook struct {
 	BeforeBalance              Decimal         `json:"beforeBalance"`
 	BeforeAccountBalance       Decimal         `json:"beforeAccountBalance"`
 	Status                     TradeStatus     `json:"status"`
+	SettleStatus               SettleStatus    `json:"settleStatus"`
+	SettleTime                 LocalDateTime   `json:"settleTime"`
 	Type                       string          `json:"type"`
 	TradeType                  MemberTradeType `json:"tradeType"`
 	Direction                  string          `json:"direction"`
@@ -595,4 +671,19 @@ type TransactionWebhook struct {
 	MerchantCity               string          `json:"merchantCity"`
 	MerchantMCC                string          `json:"merchantMcc"`
 	ProcessStatus              ProcessStatus   `json:"processStatus"`
+}
+
+// RechargeCardTransferStatusWebhook is the payload for recharge-card
+// funding, withdrawal, and card-limit operation webhooks.
+type RechargeCardTransferStatusWebhook struct {
+	MemberCardOperationRecordID int64         `json:"memberCardOperationRecordId"`
+	MemberCardID                int64         `json:"memberCardId"`
+	CardType                    CardType      `json:"cardType"`
+	OperationType               string        `json:"operationType"`
+	Amount                      Decimal       `json:"amount"`
+	CurrencyCode                CurrencyCode  `json:"currencyCode"`
+	Balance                     Decimal       `json:"balance"`
+	Status                      string        `json:"status"`
+	Message                     string        `json:"message"`
+	UpdateTime                  LocalDateTime `json:"updateTime"`
 }

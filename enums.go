@@ -6,6 +6,35 @@ import (
 	"strconv"
 )
 
+// OpenAPIScope identifies an OAuth2 permission scope.
+type OpenAPIScope string
+
+const (
+	OpenAPIScopeAccountRead           OpenAPIScope = "openapi:account:read"
+	OpenAPIScopeCardRead              OpenAPIScope = "openapi:card:read"
+	OpenAPIScopeCardIssue             OpenAPIScope = "openapi:card:issue"
+	OpenAPIScopeCardFreeze            OpenAPIScope = "openapi:card:freeze"
+	OpenAPIScopeCardCancel            OpenAPIScope = "openapi:card:cancel"
+	OpenAPIScopeCardLimitWrite        OpenAPIScope = "openapi:card:limit:write"
+	OpenAPIScopeCardDetailRead        OpenAPIScope = "openapi:card:detail:read"
+	OpenAPIScopeCardGroupRead         OpenAPIScope = "openapi:card-group:read"
+	OpenAPIScopeCardGroupWrite        OpenAPIScope = "openapi:card-group:write"
+	OpenAPIScopeRechargeCardIssue     OpenAPIScope = "openapi:recharge-card:issue"
+	OpenAPIScopeRechargeCardRecharge  OpenAPIScope = "openapi:recharge-card:recharge"
+	OpenAPIScopeRechargeCardWithdraw  OpenAPIScope = "openapi:recharge-card:withdraw"
+	OpenAPIScopeSharedAccountRead     OpenAPIScope = "openapi:shared-account:read"
+	OpenAPIScopeSharedAccountCreate   OpenAPIScope = "openapi:shared-account:create"
+	OpenAPIScopeSharedAccountDeposit  OpenAPIScope = "openapi:shared-account:deposit"
+	OpenAPIScopeSharedAccountWithdraw OpenAPIScope = "openapi:shared-account:withdraw"
+	OpenAPIScopeSharedAccountCancel   OpenAPIScope = "openapi:shared-account:cancel"
+)
+
+// Code returns the OAuth2 scope value sent on the wire.
+func (v OpenAPIScope) Code() string { return string(v) }
+
+// String returns the OAuth2 scope value sent on the wire.
+func (v OpenAPIScope) String() string { return string(v) }
+
 type CurrencyCode string
 
 const (
@@ -136,6 +165,16 @@ const (
 	TradeStatusRefund        TradeStatus = "REFUND"
 )
 
+// SettleStatus is the local settlement status carried by transaction data.
+type SettleStatus string
+
+const (
+	SettleStatusSettled    SettleStatus = "SETTLED"
+	SettleStatusProcessing SettleStatus = "PROCESSING"
+	SettleStatusPending    SettleStatus = "PENDING"
+	SettleStatusNotSettle  SettleStatus = "NOT_SETTLE"
+)
+
 type MemberTradeType string
 
 const (
@@ -164,6 +203,25 @@ const (
 	ProcessStatusProcessing ProcessStatus = "PROCESSING"
 	ProcessStatusSuccess    ProcessStatus = "SUCCESS"
 	ProcessStatusFail       ProcessStatus = "FAIL"
+)
+
+// RechargeCardOperationType identifies a recharge-card asynchronous operation.
+type RechargeCardOperationType string
+
+const (
+	RechargeCardOperationTypeRecharge     RechargeCardOperationType = "RECHARGE"
+	RechargeCardOperationTypeWithdraw     RechargeCardOperationType = "WITHDRAW"
+	RechargeCardOperationTypeModifyLimits RechargeCardOperationType = "MODIFY_LIMITS"
+)
+
+// RechargeCardOperationStatus is the result status of a recharge-card operation.
+type RechargeCardOperationStatus string
+
+const (
+	RechargeCardOperationStatusPending    RechargeCardOperationStatus = "PENDING"
+	RechargeCardOperationStatusProcessing RechargeCardOperationStatus = "PROCESSING"
+	RechargeCardOperationStatusSuccess    RechargeCardOperationStatus = "SUCCESS"
+	RechargeCardOperationStatusFail       RechargeCardOperationStatus = "FAIL"
 )
 
 type SharedAccountOpenStatus string

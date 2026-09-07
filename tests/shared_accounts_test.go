@@ -74,6 +74,25 @@ func TestSharedAccountsAPIDecrease(t *testing.T) {
 	}
 }
 
+func TestSharedAccountsAPICancel(t *testing.T) {
+	request := SharedAccountCancelRequest{
+		MemberSharedAccountID: 9,
+		Remark:                "close account",
+		VerifyCode:            "otp-123",
+	}
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/shared-account/cancel",
+		authorization: "Bearer access",
+		body:          canonicalTestBody(t, request),
+		responseData:  "true",
+	})
+
+	result, err := client.WithBearerToken("access").SharedAccounts().Cancel(context.Background(), request)
+	if err != nil || !result {
+		t.Fatalf("Cancel = %v, err = %v", result, err)
+	}
+}
+
 func TestSharedAccountsAPIDetails(t *testing.T) {
 	request := SharedAccountGetRequest{MemberSharedAccountID: 9}
 	client := newEndpointClient(t, endpointExpectation{
@@ -105,6 +124,24 @@ func TestSharedAccountsAPITransactions(t *testing.T) {
 	}
 	if result.Total != 1 || len(result.List) != 1 || result.List[0].SharedAccountTransactionID != 22 {
 		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestSharedAccountsAPITransactionsDecodeSettlementFields(t *testing.T) {
+	request := SharedAccountTransactionsRequest{PageNo: 1, PageSize: 10, MemberSharedAccountID: 9}
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/shared-account/transactions",
+		authorization: "Bearer access",
+		body:          canonicalTestBody(t, request),
+		responseData:  `{"total":1,"list":[{"sharedAccountTransactionId":22,"status":"SUCCESS","settleStatus":"PENDING","settleTime":"2026-08-29T12:00:00"}]}`,
+	})
+
+	result, err := client.WithBearerToken("access").SharedAccounts().Transactions(context.Background(), request)
+	if err != nil {
+		t.Fatalf("Transactions: %v", err)
+	}
+	if result.List[0].SettleStatus != SettleStatusPending || result.List[0].SettleTime != LocalDateTime("2026-08-29T12:00:00") {
+		t.Fatalf("transaction = %#v", result.List[0])
 	}
 }
 

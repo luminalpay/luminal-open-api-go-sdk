@@ -101,6 +101,15 @@ func (a *CardsAPI) ModifyLimit(ctx context.Context, request CardLimitUpdateReque
 	return a.action(ctx, "/limit/modify", request)
 }
 
+// ModifyLimitAsync updates a card limit and returns the operation-record ID.
+func (a *CardsAPI) ModifyLimitAsync(ctx context.Context, request CardLimitUpdateRequest) (int64, error) {
+	var result int64
+	if err := a.client.post(ctx, cardsPath+"/limit/modify/operation-record", request, nil, true, &result); err != nil {
+		return 0, err
+	}
+	return result, nil
+}
+
 // Freeze freezes a card.
 func (a *CardsAPI) Freeze(ctx context.Context, request CardIDRequest) (bool, error) {
 	return a.action(ctx, "/freeze", request)
@@ -114,6 +123,48 @@ func (a *CardsAPI) Unfreeze(ctx context.Context, request CardIDRequest) (bool, e
 // Cancel cancels a card.
 func (a *CardsAPI) Cancel(ctx context.Context, request CardIDRequest) (bool, error) {
 	return a.action(ctx, "/cancel", request)
+}
+
+// Recharge submits a recharge-card funding request without a signature.
+func (a *CardsAPI) Recharge(ctx context.Context, request MemberCardRechargeRequest) (int64, error) {
+	var result int64
+	if err := a.client.post(ctx, cardsPath+"/recharge", request, nil, true, &result); err != nil {
+		return 0, err
+	}
+	return result, nil
+}
+
+// Withdraw submits a recharge-card withdrawal request without a signature.
+func (a *CardsAPI) Withdraw(ctx context.Context, request MemberCardWithdrawRequest) (int64, error) {
+	var result int64
+	if err := a.client.post(ctx, cardsPath+"/withdraw", request, nil, true, &result); err != nil {
+		return 0, err
+	}
+	return result, nil
+}
+
+// OperationRecord returns the first matching card operation record, or nil when none exists.
+func (a *CardsAPI) OperationRecord(ctx context.Context, request RechargeCardOperationRecordRequest) (*RechargeCardOperationRecordResponse, error) {
+	result, err := a.OperationRecords(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	if result == nil || len(result.List) == 0 {
+		return nil, nil
+	}
+	return &result.List[0], nil
+}
+
+// OperationRecords returns paginated SHARED or RECHARGE card operation records.
+func (a *CardsAPI) OperationRecords(ctx context.Context, request RechargeCardOperationRecordRequest) (*PageResultEx[RechargeCardOperationRecordResponse, any], error) {
+	if request.MemberCardOperationRecordID == 0 && request.MemberCardID == 0 {
+		return nil, errors.New("memberCardOperationRecordId and memberCardId cannot both be zero")
+	}
+	result := new(PageResultEx[RechargeCardOperationRecordResponse, any])
+	if err := a.client.post(ctx, cardsPath+"/operation-record", request, nil, true, result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // IssueDetails returns per-card results for an issuance task.

@@ -123,6 +123,165 @@ func TestCardsAPIModifyLimit(t *testing.T) {
 	}
 }
 
+func TestCardsAPIIssueSupportsRechargeFields(t *testing.T) {
+	request := IssueCardRequest{
+		ApplyCount:     1,
+		CardBinID:      2,
+		CardGroupID:    3,
+		CardName:       "Recharge",
+		CardType:       CardTypeRecharge,
+		DailyLimit:     Decimal("50.00"),
+		MonthLimit:     Decimal("500.00"),
+		RechargeAmount: Decimal("100.00"),
+		CardHolderID:   801,
+	}
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/cards/issue",
+		authorization: "Bearer access",
+		signature:     "signature",
+		body:          canonicalTestBody(t, request),
+		responseData:  "503",
+	})
+
+	result, err := client.WithBearerToken("access").Cards().Issue(context.Background(), request, "signature")
+	if err != nil {
+		t.Fatalf("Issue: %v", err)
+	}
+	if result != 503 {
+		t.Fatalf("result = %d, want 503", result)
+	}
+}
+
+func TestCardsAPIModifyLimitOmitsLegacyCardType(t *testing.T) {
+	request := CardLimitUpdateRequest{
+		MemberCardID: 12,
+		CardType:     "RECHARGE",
+		DailyLimit:   Decimal("10"),
+		MonthLimit:   Decimal("100"),
+	}
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/cards/limit/modify",
+		authorization: "Bearer access",
+		body:          canonicalTestBody(t, request),
+		responseData:  "true",
+	})
+
+	result, err := client.WithBearerToken("access").Cards().ModifyLimit(context.Background(), request)
+	if err != nil || !result {
+		t.Fatalf("ModifyLimit = %v, err = %v", result, err)
+	}
+}
+
+func TestCardsAPIModifyLimitAsync(t *testing.T) {
+	request := CardLimitUpdateRequest{MemberCardID: 12, DailyLimit: Decimal("10"), MonthLimit: Decimal("100")}
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/cards/limit/modify/operation-record",
+		authorization: "Bearer access",
+		body:          canonicalTestBody(t, request),
+		responseData:  "701",
+	})
+
+	result, err := client.WithBearerToken("access").Cards().ModifyLimitAsync(context.Background(), request)
+	if err != nil {
+		t.Fatalf("ModifyLimitAsync: %v", err)
+	}
+	if result != 701 {
+		t.Fatalf("result = %d, want 701", result)
+	}
+}
+
+func TestCardsAPIRechargeAndWithdraw(t *testing.T) {
+	tests := []struct {
+		name     string
+		path     string
+		request  any
+		response string
+		call     func(*CardsAPI, context.Context) (int64, error)
+	}{
+		{
+			name:     "recharge",
+			path:     "/open-api/v1/cards/recharge",
+			request:  MemberCardRechargeRequest{MemberCardID: 12, Amount: Decimal("25.00"), Remark: "funding"},
+			response: "601",
+			call: func(api *CardsAPI, ctx context.Context) (int64, error) {
+				return api.Recharge(ctx, MemberCardRechargeRequest{MemberCardID: 12, Amount: Decimal("25.00"), Remark: "funding"})
+			},
+		},
+		{
+			name:     "withdraw",
+			path:     "/open-api/v1/cards/withdraw",
+			request:  MemberCardWithdrawRequest{MemberCardID: 12, Amount: Decimal("10.00"), Remark: "withdrawal"},
+			response: "602",
+			call: func(api *CardsAPI, ctx context.Context) (int64, error) {
+				return api.Withdraw(ctx, MemberCardWithdrawRequest{MemberCardID: 12, Amount: Decimal("10.00"), Remark: "withdrawal"})
+			},
+		},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			client := newEndpointClient(t, endpointExpectation{
+				path:          testCase.path,
+				authorization: "Bearer access",
+				body:          canonicalTestBody(t, testCase.request),
+				responseData:  testCase.response,
+			})
+			result, err := testCase.call(client.WithBearerToken("access").Cards(), context.Background())
+			if err != nil {
+				t.Fatalf("%s: %v", testCase.name, err)
+			}
+			if result == 0 {
+				t.Fatalf("%s result = 0", testCase.name)
+			}
+		})
+	}
+}
+
+func TestCardsAPIOperationRecords(t *testing.T) {
+	request := NewRechargeCardOperationRecordRequest(601)
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/cards/operation-record",
+		authorization: "Bearer access",
+		body:          canonicalTestBody(t, request),
+		responseData:  `{"total":1,"list":[{"memberCardOperationRecordId":601,"memberCardId":12,"cardType":"RECHARGE","operationType":"RECHARGE","amount":25,"balance":75,"status":"SUCCESS","message":"completed","createTime":1788171330000,"updateTime":1788171390000}],"extra":null}`,
+	})
+
+	result, err := client.WithBearerToken("access").Cards().OperationRecord(context.Background(), request)
+	if err != nil {
+		t.Fatalf("OperationRecord: %v", err)
+	}
+	if result == nil || result.MemberCardOperationRecordID != 601 || result.Status != "SUCCESS" || result.Balance != Decimal("75") {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestCardsAPIOperationRecordsCanFilterByCard(t *testing.T) {
+	request := RechargeCardOperationRecordRequest{PageNo: 2, PageSize: 20, MemberCardID: 12}
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/cards/operation-record",
+		authorization: "Bearer access",
+		body:          canonicalTestBody(t, request),
+		responseData:  `{"total":1,"list":[{"memberCardOperationRecordId":701,"operationType":"MODIFY_LIMITS","status":"PROCESSING"}],"extra":null}`,
+	})
+
+	result, err := client.WithBearerToken("access").Cards().OperationRecords(context.Background(), request)
+	if err != nil {
+		t.Fatalf("OperationRecords: %v", err)
+	}
+	if result.Total != 1 || len(result.List) != 1 || result.List[0].OperationType != "MODIFY_LIMITS" {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestCardsAPIOperationRecordsRejectsEmptyFilter(t *testing.T) {
+	client, err := NewClient("http://127.0.0.1")
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if _, err := client.Cards().OperationRecords(context.Background(), RechargeCardOperationRecordRequest{}); err == nil {
+		t.Fatal("OperationRecords error = nil, want empty-filter error")
+	}
+}
+
 func TestCardsAPIFreeze(t *testing.T) {
 	request := CardIDRequest{MemberCardID: 12}
 	client := newEndpointClient(t, endpointExpectation{

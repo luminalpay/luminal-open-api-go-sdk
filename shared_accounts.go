@@ -45,6 +45,15 @@ func (a *SharedAccountsAPI) Decrease(ctx context.Context, request SharedAccountB
 	return result, nil
 }
 
+// Cancel cancels a shared account after server-side verification.
+func (a *SharedAccountsAPI) Cancel(ctx context.Context, request SharedAccountCancelRequest) (bool, error) {
+	var result bool
+	if err := a.client.post(ctx, sharedAccountsPath+"/cancel", request, nil, true, &result); err != nil {
+		return false, err
+	}
+	return result, nil
+}
+
 // Details returns one shared account.
 func (a *SharedAccountsAPI) Details(ctx context.Context, request SharedAccountGetRequest) (*SharedAccountResponse, error) {
 	result := new(SharedAccountResponse)

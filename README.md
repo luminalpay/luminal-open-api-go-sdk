@@ -61,7 +61,7 @@ Request/response logging:
 - Use `WithHTTPLoggingEnabled(false)` to disable it.
 - Use `WithLogger(...)` to inject your own `*slog.Logger`.
 - Enabled logging includes request method, URL, headers, request body, HTTP status, and response body.
-- `Authorization`, `Cookie`, `Set-Cookie`, `sign`, token, app-secret, CVV, and card-number values are always redacted. Non-JSON bodies log only their byte length.
+- `Authorization`, `Cookie`, `Set-Cookie`, `sign`, token, app-secret, CVV, card-number, and `verifyCode` values are always redacted. Non-JSON bodies log only their byte length.
 
 Token behavior:
 
@@ -100,7 +100,7 @@ Existing response structs keep int64 fields for source compatibility. Custom res
 - Value is usable when neither condition applies.
 ## Card issuance signing
 
-`/open-api/v1/cards/issue` uses two canonical serializations. `CanonicalJSON` produces the transmitted body using the normal Int64 number/string rule. `CanonicalSignatureJSON` produces the `SHA256withRSA` signature input, removes null object fields, sorts object keys lexically, and emits all Go `int64` values as JSON numbers. `Cards().IssueWithPrivateKey` signs the latter and transmits the former. Do not sign `CanonicalJSON` for card issuance.
+`/open-api/v1/cards/issue` uses two canonical serializations. `CanonicalJSON` produces the transmitted body using the normal Int64 number/string rule. `CanonicalSignatureJSON` produces the `SHA256withRSA` signature input, removes null object fields, sorts object keys lexically, and emits all Go `int64` values as JSON numbers. `Cards().IssueWithPrivateKey` signs the latter and transmits the former. Do not sign `CanonicalJSON` for card issuance. Recharge-card issuance may include `DailyLimit` and `CardHolderID` when supported by the selected BIN.
 
 ```go
 privateKey, err := openapisdk.ReadPrivateKey(privateKeyPEM)
@@ -130,7 +130,7 @@ Supported key formats:
 
 ## Controller coverage
 
-All endpoints use HTTP `POST`.
+Unless noted otherwise, endpoints use HTTP `POST`. `CardHolders().Countries` uses HTTP `GET`.
 
 | SDK method | Path | Description |
 |---|---|---|
@@ -143,6 +143,7 @@ All endpoints use HTTP `POST`.
 | `SharedAccounts().List` | `/open-api/v1/shared-account/list` | List shared accounts. |
 | `SharedAccounts().Increase` | `/open-api/v1/shared-account/increase` | Deposit into a shared account. |
 | `SharedAccounts().Decrease` | `/open-api/v1/shared-account/decrease` | Withdraw from a shared account. |
+| `SharedAccounts().Cancel` | `/open-api/v1/shared-account/cancel` | Cancel a shared account with a verification code. |
 | `SharedAccounts().Details` | `/open-api/v1/shared-account/details` | Retrieve shared-account details. |
 | `SharedAccounts().Transactions` | `/open-api/v1/shared-account/transactions` | List shared-account transactions. |
 | `Cards().Bins` | `/open-api/v1/cards/bins` | List available card BIN products. |
@@ -152,10 +153,20 @@ All endpoints use HTTP `POST`.
 | `Cards().Transactions` | `/open-api/v1/cards/transactions` | List card transactions. |
 | `Cards().Limit` | `/open-api/v1/cards/limit` | Retrieve a card limit. |
 | `Cards().ModifyLimit` | `/open-api/v1/cards/limit/modify` | Update a card limit. |
+| `Cards().ModifyLimitAsync` | `/open-api/v1/cards/limit/modify/operation-record` | Update a card limit and return an operation-record ID. |
 | `Cards().Freeze` | `/open-api/v1/cards/freeze` | Freeze a card. |
 | `Cards().Unfreeze` | `/open-api/v1/cards/unfreeze` | Unfreeze a card. |
 | `Cards().Cancel` | `/open-api/v1/cards/cancel` | Cancel a card. |
+| `Cards().Recharge` | `/open-api/v1/cards/recharge` | Submit a recharge-card funding request without a signature. |
+| `Cards().Withdraw` | `/open-api/v1/cards/withdraw` | Submit a recharge-card withdrawal request without a signature. |
+| `Cards().OperationRecords` | `/open-api/v1/cards/operation-record` | Query card operation records. |
 | `Cards().IssueDetails` | `/open-api/v1/cards/issue/detail` | Retrieve results for a card-issuance task. |
+| `CardHolders().Countries` | `/open-api/v1/card-holders/countries` | List supported cardholder countries. |
+| `CardHolders().Add` | `/open-api/v1/card-holders/add` | Create a cardholder. |
+| `CardHolders().Modify` | `/open-api/v1/card-holders/modify` | Update a cardholder. |
+| `CardHolders().Detail` | `/open-api/v1/card-holders/info/{cardHolderId}` | Retrieve cardholder details. |
+| `CardHolders().Page` | `/open-api/v1/card-holders/page` | List cardholders. |
+| `CardHolders().AssociatedCards` | `/open-api/v1/card-holders/card/page` | List cards associated with a cardholder. |
 | `CardGroups().List` | `/open-api/v1/cards/group` | List card groups. |
 | `CardGroups().Create` | `/open-api/v1/cards/group/create` | Create a card group. |
 | `CardGroups().Update` | `/open-api/v1/cards/group/update` | Update a card group. |
@@ -210,8 +221,12 @@ Supported events:
 | Event | Payload model | Description |
 |---|---|---|
 | `CARD_TRANSACTIONS` | `TransactionWebhook` | Card transaction update. |
+| `CARD_SETTLE_STATUS` | `TransactionWebhook` | Local card settlement status update. |
 | `CARD_STATUS` | `CardStatusWebhook` | Card status change. |
 | `CARD_OPEN_STATUS` | `CardOpenStatusWebhook` | Card issuance task result. |
+| `CARD_RECHARGE_STATUS` | `RechargeCardTransferStatusWebhook` | Recharge-card funding result. |
+| `CARD_WITHDRAW_STATUS` | `RechargeCardTransferStatusWebhook` | Recharge-card withdrawal result. |
+| `CARD_LIMIT_STATUS` | `RechargeCardTransferStatusWebhook` | Asynchronous card-limit update result. |
 | `SHARED_ACCOUNT_OPEN_STATUS` | `SharedAccountOpenStatusWebhook` | Shared-account opening result. |
 | `SHARE_ACCOUNT_FUND_TRANSACTIONS` | `TransactionWebhook` | Shared-account fund transaction update. |
 
@@ -219,19 +234,21 @@ The parser is stateless: repeated event IDs are accepted. The SDK does not persi
 
 ## Sandbox integration tests
 
-The real, non-mock integration test covers all 26 enabled controller endpoints plus an additional authentication-continuity check, producing 27 subtests. It uses the Sandbox URL and demo fixtures defined in the test source.
+The real, non-mock integration tests follow the Java SDK's separate shared-card and recharge-card flows. Shared-card and recharge-card tests use independent state and webhook listeners (ports `18081` and `18082` by default).
 
 ```powershell
-go test ./tests -run '^TestSandboxAllAPIs$' -v
+go test ./tests -run '^TestShareCardSandboxAllAPIs$' -v
+go test ./tests -run '^TestRechargeCardSandboxAllAPIs$' -v
 ```
 
-All mutation and destructive-operation subtests run by default; no integration or mutation opt-in environment switch is required. Optional environment variables adjust test amounts and filters. SDK HTTP logging is enabled by default; sensitive JSON fields and headers remain redacted, while non-JSON bodies log only their byte length. Authentication runs first; later sandbox calls reuse the cached token.
+Both flows execute mutation and destructive-operation subtests by default; no integration or mutation opt-in environment switch is required. Optional environment variables adjust card BINs, amounts, limits, and webhook settings. SDK HTTP logging is enabled by default; sensitive JSON fields and headers remain redacted, while non-JSON bodies log only their byte length.
+
 ## Tests
 
 Production code remains in the root `openapisdk` package. Tests live in the dedicated external `tests` package, so test-only code is not mixed with production files.
 
-Every one of the 26 enabled controller endpoints has a test covering method, path, headers, request body, and response decoding. Webhook tests cover all five events, exact-byte verification, tampered bodies, invalid signatures, unknown events, malformed JSON, and PEM key loading.
+Every enabled controller endpoint has a test covering method, path, headers, request body, and response decoding. Webhook tests cover all supported events, exact-byte verification, tampered bodies, invalid signatures, unknown events, malformed JSON, and PEM key loading.
 
 ```shell
-go test ./... -skip TestSandboxAllAPIs
+go test ./... -skip 'Test(ShareCard|RechargeCard)Sandbox'
 ```

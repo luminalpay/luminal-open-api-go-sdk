@@ -269,6 +269,9 @@ func (c *Client) SharedAccounts() *SharedAccountsAPI { return &SharedAccountsAPI
 // Cards returns card operations.
 func (c *Client) Cards() *CardsAPI { return &CardsAPI{client: c} }
 
+// CardHolders returns cardholder operations.
+func (c *Client) CardHolders() *CardHoldersAPI { return &CardHoldersAPI{client: c} }
+
 // CardGroups returns card-group operations.
 func (c *Client) CardGroups() *CardGroupsAPI { return &CardGroupsAPI{client: c} }
 
@@ -333,6 +336,14 @@ func (c *Client) post(ctx context.Context, path string, body any, headers map[st
 }
 
 func (c *Client) postSerialized(ctx context.Context, path string, payload []byte, headers map[string]string, protected bool, out any) error {
+	return c.requestSerialized(ctx, http.MethodPost, path, payload, headers, protected, out)
+}
+
+func (c *Client) get(ctx context.Context, path string, headers map[string]string, protected bool, out any) error {
+	return c.requestSerialized(ctx, http.MethodGet, path, nil, headers, protected, out)
+}
+
+func (c *Client) requestSerialized(ctx context.Context, method, path string, payload []byte, headers map[string]string, protected bool, out any) error {
 	if c == nil || c.baseURL == nil || c.httpClient == nil {
 		return errors.New("client is nil or not configured")
 	}
@@ -344,7 +355,7 @@ func (c *Client) postSerialized(ctx context.Context, path string, payload []byte
 	if payload != nil {
 		body = bytes.NewReader(payload)
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), body)
+	request, err := http.NewRequestWithContext(ctx, method, endpoint.String(), body)
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
 	}
@@ -364,6 +375,8 @@ func (c *Client) postSerialized(ctx context.Context, path string, payload []byte
 	for attempt := 0; ; attempt++ {
 		if payload != nil {
 			request.Body = io.NopCloser(bytes.NewReader(payload))
+		} else {
+			request.Body = http.NoBody
 		}
 		if protected {
 			token, err := c.bearerTokenFor(ctx)
@@ -661,7 +674,7 @@ func redactLogValue(value any) any {
 	switch typed := value.(type) {
 	case map[string]any:
 		for key, child := range typed {
-			if isSensitiveLogName(key, "accesstoken", "refreshtoken", "appsecret", "cvv", "cardno", "cardnumber") {
+			if isSensitiveLogName(key, "accesstoken", "refreshtoken", "appsecret", "cvv", "cardno", "cardnumber", "verifycode") {
 				typed[key] = "<redacted>"
 				continue
 			}

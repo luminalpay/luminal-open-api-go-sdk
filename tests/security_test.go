@@ -215,7 +215,7 @@ func TestClientHTTPLoggingRedactsSensitiveHeadersAndJSON(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/open-api/v1/auth/refresh-token":
-			_, _ = fmt.Fprint(w, `{"code":0,"msg":"ok","data":{"accessToken":"response-access-secret","refreshToken":"response-refresh-secret","appSecret":"response-app-secret","nested":{"cvv":"response-cvv-secret","cardNo":"response-card-secret","cardNumber":"response-card-number-secret"}}}`)
+			_, _ = fmt.Fprint(w, `{"code":0,"msg":"ok","data":{"accessToken":"response-access-secret","refreshToken":"response-refresh-secret","appSecret":"response-app-secret","verifyCode":"response-otp-secret","nested":{"cvv":"response-cvv-secret","cardNo":"response-card-secret","cardNumber":"response-card-number-secret"}}}`)
 		case "/open-api/v1/cards/issue":
 			_, _ = fmt.Fprint(w, `{"code":0,"msg":"ok","data":1}`)
 		default:
@@ -243,7 +243,7 @@ func TestClientHTTPLoggingRedactsSensitiveHeadersAndJSON(t *testing.T) {
 	text := observedLogText(logs)
 	for _, secret := range []string{
 		"bearer-secret", "request-refresh-secret", "response-access-secret", "response-refresh-secret",
-		"response-app-secret", "response-cvv-secret", "response-card-secret", "response-card-number-secret",
+		"response-app-secret", "response-otp-secret", "response-cvv-secret", "response-card-secret", "response-card-number-secret",
 		"signature-secret",
 	} {
 		if strings.Contains(text, secret) {
