@@ -254,9 +254,29 @@ type WalletTransactionResponse struct {
 	CardNumber    string                     `json:"cardNumber"`
 }
 
+// CardPoolRequest filters card pools available to the current member.
+// Card BIN identifiers are not card-pool list filters; resolve BIN products
+// through CardsAPI.Bins after selecting a pool.
+type CardPoolRequest struct {
+	CardPoolID int64  `json:"cardPoolId,omitempty"`
+	PoolName   string `json:"poolName,omitempty"`
+}
+
+// CardPoolResponse describes one card pool available to the current member.
+type CardPoolResponse struct {
+	CardPoolID         int64    `json:"cardPoolId"`
+	PoolName           string   `json:"poolName"`
+	AvailableCount     int      `json:"availableCount"`
+	SharedAccountCount int      `json:"sharedAccountCount"`
+	CardBins           []string `json:"cardBins"`
+	CanApplyAccount    int      `json:"canApplyAccount"`
+	CanApply           int      `json:"canApply"`
+}
+
 // CreateSharedAccountRequest creates and initially funds a shared account.
 type CreateSharedAccountRequest struct {
 	CardBinID      int64   `json:"cardBinId,omitempty"`
+	CardPoolID     int64   `json:"cardPoolId,omitempty"`
 	RechargeAmount Decimal `json:"rechargeAmount,omitempty"`
 	AccountName    string  `json:"accountName,omitempty"`
 }
@@ -272,6 +292,7 @@ type SharedAccountPageRequest struct {
 	PageSize              int    `json:"pageSize,omitempty"`
 	MemberSharedAccountID int64  `json:"memberSharedAccountId,omitempty"`
 	AccountName           string `json:"accountName,omitempty"`
+	CardPoolID            int64  `json:"cardPoolId,omitempty"`
 }
 
 // SharedAccountResponse describes a shared account.
@@ -282,6 +303,8 @@ type SharedAccountResponse struct {
 	CreateTime              LocalDateTime       `json:"createTime"`
 	CardBin                 string              `json:"cardBin"`
 	CardBinID               int64               `json:"cardBinId"`
+	CardPoolID              int64               `json:"cardPoolId"`
+	PoolName                string              `json:"poolName"`
 	CardOrganization        CardOrganization    `json:"cardOrganization"`
 	Balance                 Decimal             `json:"balance"`
 	IssuedCardCount         int64               `json:"issuedCardCount"`
@@ -366,6 +389,7 @@ type SharedAccountTransactionResponse struct {
 type CardBinsRequest struct {
 	PageNo           int              `json:"pageNo,omitempty"`
 	PageSize         int              `json:"pageSize,omitempty"`
+	CardPoolID       int64            `json:"cardPoolId,omitempty"`
 	CardType         CardType         `json:"cardType,omitempty"`
 	CardOrganization CardOrganization `json:"cardOrganization,omitempty"`
 	CardBin          string           `json:"cardBin,omitempty"`
@@ -375,6 +399,8 @@ type CardBinsRequest struct {
 // CardBinResponse describes one card BIN product.
 type CardBinResponse struct {
 	CardBinID           int64            `json:"cardBinId"`
+	CardPoolID          int64            `json:"cardPoolId"`
+	PoolName            string           `json:"poolName"`
 	CardType            CardType         `json:"cardType"`
 	CurrencyCode        CurrencyCode     `json:"currencyCode"`
 	AreaCode            string           `json:"areaCode"`

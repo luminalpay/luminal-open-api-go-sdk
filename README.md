@@ -98,6 +98,40 @@ Existing response structs keep int64 fields for source compatibility. Custom res
 - IsMissing() means the JSON field was absent.
 - IsNull() means the JSON field was present with null.
 - Value is usable when neither condition applies.
+
+## Card-pool shared-account opening
+
+Card pools are returned as a plain list. Select a pool once, then reuse its ID for the BIN lookup, shared-account
+creation, and shared-account list filter; card issuance uses the selected BIN:
+
+```go
+pools, err := client.CardPools().List(ctx, openapisdk.CardPoolRequest{})
+if err != nil {
+	log.Fatal(err)
+}
+pool := pools[0]
+
+bins, err := client.Cards().Bins(ctx, openapisdk.CardBinsRequest{
+	PageNo: 1, PageSize: 20, CardPoolID: pool.CardPoolID, CardType: openapisdk.CardTypeShared,
+})
+if err != nil {
+	log.Fatal(err)
+}
+
+account, err := client.SharedAccounts().Create(ctx, openapisdk.CreateSharedAccountRequest{
+	CardPoolID: pool.CardPoolID, RechargeAmount: openapisdk.Decimal("100.00"), AccountName: "Main",
+})
+if err != nil {
+	log.Fatal(err)
+}
+_ = bins
+_ = account
+```
+
+`CardPoolRequest` only carries pool-level filters. `CardBinID` is not a card-pool list condition; resolve a BIN after
+selecting the pool. Shared-account creation may use `CardPoolID` when the BIN is selected from a pool; card issuance
+continues to require `CardBinID`.
+
 ## Card issuance signing
 
 `/open-api/v1/cards/issue` uses two canonical serializations. `CanonicalJSON` produces the transmitted body using the normal Int64 number/string rule. `CanonicalSignatureJSON` produces the `SHA256withRSA` signature input, removes null object fields, sorts object keys lexically, and emits all Go `int64` values as JSON numbers. `Cards().IssueWithPrivateKey` signs the latter and transmits the former. Do not sign `CanonicalJSON` for card issuance. Recharge-card issuance may include `DailyLimit` and `CardHolderID` when supported by the selected BIN.
@@ -139,6 +173,7 @@ Unless noted otherwise, endpoints use HTTP `POST`. `CardHolders().Countries` use
 | `Auth().Logout` | `/open-api/v1/auth/logout` | Invalidate the configured bearer token. |
 | `Accounts().List` | `/open-api/v1/accounts` | List wallet accounts. |
 | `Transactions().List` | `/open-api/v1/transactions/list` | List wallet transactions. |
+| `CardPools().List` | `/open-api/v1/cards/pools` | List available card pools as a plain list. |
 | `SharedAccounts().Create` | `/open-api/v1/shared-account/create` | Create and fund a shared account. |
 | `SharedAccounts().List` | `/open-api/v1/shared-account/list` | List shared accounts. |
 | `SharedAccounts().Increase` | `/open-api/v1/shared-account/increase` | Deposit into a shared account. |
@@ -234,14 +269,15 @@ The parser is stateless: repeated event IDs are accepted. The SDK does not persi
 
 ## Sandbox integration tests
 
-The real, non-mock integration tests follow the Java SDK's separate shared-card and recharge-card flows. Shared-card and recharge-card tests use independent state and webhook listeners (ports `18081` and `18082` by default).
+The real, non-mock integration tests follow the Java SDK's separate shared-card, card-pool shared-account, and recharge-card flows. Shared-card and recharge-card tests use independent state and webhook listeners (ports `18081` and `18082` by default).
 
 ```powershell
 go test ./tests -run '^TestShareCardSandboxAllAPIs$' -v
+go test ./tests -run '^TestCardPoolSharedAccountSandboxAllAPIs$' -v
 go test ./tests -run '^TestRechargeCardSandboxAllAPIs$' -v
 ```
 
-Both flows execute mutation and destructive-operation subtests by default; no integration or mutation opt-in environment switch is required. Optional environment variables adjust card BINs, amounts, limits, and webhook settings. SDK HTTP logging is enabled by default; sensitive JSON fields and headers remain redacted, while non-JSON bodies log only their byte length.
+All three flows execute mutation and destructive-operation subtests by default; no integration or mutation opt-in environment switch is required. The card-pool flow lists pools once, selects the first usable pool, resolves the shared BIN through that pool, and opens the shared account with an initial amount of `100.00`. Optional environment variables adjust amounts, limits, and webhook settings. SDK HTTP logging is enabled by default; sensitive JSON fields and headers remain redacted, while non-JSON bodies log only their byte length.
 
 ## Tests
 
@@ -250,5 +286,5 @@ Production code remains in the root `openapisdk` package. Tests live in the dedi
 Every enabled controller endpoint has a test covering method, path, headers, request body, and response decoding. Webhook tests cover all supported events, exact-byte verification, tampered bodies, invalid signatures, unknown events, malformed JSON, and PEM key loading.
 
 ```shell
-go test ./... -skip 'Test(ShareCard|RechargeCard)Sandbox'
+go test ./... -skip 'Test((CardPoolSharedAccount|ShareCard|RechargeCard)Sandbox)'
 ```

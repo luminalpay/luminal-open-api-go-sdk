@@ -57,6 +57,8 @@ YSl1QnrMvJj2mvDWk5nntw==
 
 type sandboxState struct {
 	mu                sync.Mutex
+	cardPoolID        int64
+	cardPoolFlow      bool
 	sharedAccountID   int64
 	cardID            int64
 	cardGroupID       int64
@@ -103,13 +105,26 @@ func testAuthGetTokenAgain(t *testing.T, _ context.Context, _ *openapisdk.Client
 }
 
 func TestShareCardSandboxAllAPIs(t *testing.T) {
+	runShareCardSandboxFlow(t, false)
+}
+
+func runShareCardSandboxFlow(t *testing.T, cardPoolFlow bool) {
 	ctx := context.Background()
 
 	client := newSandboxBaseClient(t)
 	token := mustGetToken(t, client)
-	state := &sandboxState{accessToken: token.AccessToken, webhooks: newSandboxWebhookWaiter()}
+	state := &sandboxState{
+		accessToken:  token.AccessToken,
+		cardPoolFlow: cardPoolFlow,
+		webhooks:     newSandboxWebhookWaiter(),
+	}
 	startSandboxWebhookServer(t, state.webhooks, client)
 	primeAuth(t, ctx, client, state)
+	if cardPoolFlow {
+		t.Run("CardPoolsList", func(t *testing.T) {
+			testCardPoolsList(t, ctx, client, token, state)
+		})
+	}
 
 	cases := []struct {
 		name string
@@ -145,6 +160,11 @@ func TestShareCardSandboxAllAPIs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) { tc.fn(t, ctx, client, token, state) })
+		if cardPoolFlow && tc.name == "SharedAccountsCreate" {
+			t.Run("SharedAccountsCreateWithCardBinAndCardPool", func(t *testing.T) {
+				testSharedAccountsCreateWithCardBinAndCardPool(t, ctx, client, token, state)
+			})
+		}
 	}
 }
 
@@ -178,18 +198,54 @@ func testAccountsList(t *testing.T, ctx context.Context, client *openapisdk.Clie
 }
 
 func testTransactionsList(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
-	_, err := client.Transactions().List(ctx, openapisdk.WalletTransactionRequest{PageNo: 1, PageSize: 10})
+	result, err := client.Transactions().List(ctx, openapisdk.WalletTransactionRequest{PageNo: 1, PageSize: 10})
 	requireHTTP200(t, state, "Transactions.List", err)
+	if result == nil || result.List == nil {
+		t.Fatal("Transactions.List returned a nil list")
+	}
+}
+
+func testCardPoolsList(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
+	id := sandboxCardPoolID(t, ctx, client, state)
+	if id == 0 {
+		t.Fatal("CardPools.List returned a card pool without an ID")
+	}
 }
 
 func testSharedAccountsList(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
-	_, err := client.SharedAccounts().List(ctx, openapisdk.SharedAccountPageRequest{PageNo: 1, PageSize: 10})
+	request := openapisdk.SharedAccountPageRequest{PageNo: 1, PageSize: 10}
+	if state.cardPoolFlow {
+		request.CardPoolID = sandboxCardPoolID(t, ctx, client, state)
+	}
+	result, err := client.SharedAccounts().List(ctx, request)
 	requireHTTP200(t, state, "SharedAccounts.List", err)
+	if result == nil || result.List == nil {
+		t.Fatal("SharedAccounts.List returned a nil list")
+	}
+	if state.cardPoolFlow {
+		accountID := sandboxSharedAccountID(t, ctx, client, state)
+		for _, account := range result.List {
+			if account.MemberSharedAccountID == accountID {
+				return
+			}
+		}
+		t.Fatalf("created shared account %d was not returned by the card-pool account list", accountID)
+	}
 }
 
 func testSharedAccountsDetails(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
-	_, err := client.SharedAccounts().Details(ctx, openapisdk.SharedAccountGetRequest{MemberSharedAccountID: sandboxSharedAccountID(t, ctx, client, state)})
+	accountID := sandboxSharedAccountID(t, ctx, client, state)
+	result, err := client.SharedAccounts().Details(ctx, openapisdk.SharedAccountGetRequest{MemberSharedAccountID: accountID})
 	requireHTTP200(t, state, "SharedAccounts.Details", err)
+	if result == nil || result.MemberSharedAccountID != accountID || result.CardBinID == 0 {
+		t.Fatalf("SharedAccounts.Details result = %#v", result)
+	}
+	if state.cardPoolFlow {
+		poolID := sandboxCardPoolID(t, ctx, client, state)
+		if result.CardPoolID != poolID {
+			t.Fatalf("SharedAccounts.Details card pool = %d, want %d", result.CardPoolID, poolID)
+		}
+	}
 }
 
 func testSharedAccountsTransactions(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
@@ -198,13 +254,44 @@ func testSharedAccountsTransactions(t *testing.T, ctx context.Context, client *o
 }
 
 func testCardsBins(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
-	_, err := client.Cards().Bins(ctx, openapisdk.CardBinsRequest{PageNo: 1, PageSize: 10, CardType: "SHARED", AreaCode: envOrDefault("LUMINAL_OPEN_API_AREA_CODE", "")})
+	request := openapisdk.CardBinsRequest{
+		PageNo: 1, PageSize: 10, CardType: "SHARED",
+		CardBin:  sandboxCardBin,
+		AreaCode: envOrDefault("LUMINAL_OPEN_API_AREA_CODE", ""),
+	}
+	if state.cardPoolFlow {
+		request.CardPoolID = sandboxCardPoolID(t, ctx, client, state)
+	}
+	result, err := client.Cards().Bins(ctx, request)
 	requireHTTP200(t, state, "Cards.Bins", err)
+	if result == nil || result.List == nil {
+		t.Fatal("Cards.Bins returned a nil list")
+	}
+	cardBinID := sandboxCardBinID(t, ctx, client, state)
+	for _, item := range result.List {
+		if item.CardBinID == cardBinID {
+			return
+		}
+	}
+	t.Fatalf("selected card BIN %d was not returned by Cards.Bins", cardBinID)
 }
 
 func testCardsList(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
-	_, err := client.Cards().List(ctx, openapisdk.MemberCardPageRequest{PageNo: 1, PageSize: 10, CardType: openapisdk.CardTypeShared, Status: openapisdk.CardStatus(envOrDefault("LUMINAL_OPEN_API_CARD_STATUS", ""))})
+	cardID := sandboxCardID(t, ctx, client, state)
+	result, err := client.Cards().List(ctx, openapisdk.MemberCardPageRequest{
+		PageNo: 1, PageSize: 10, MemberCardID: cardID, CardType: openapisdk.CardTypeShared,
+		Status: openapisdk.CardStatus(envOrDefault("LUMINAL_OPEN_API_CARD_STATUS", "")),
+	})
 	requireHTTP200(t, state, "Cards.List", err)
+	if result == nil || result.List == nil {
+		t.Fatal("Cards.List returned a nil list")
+	}
+	for _, card := range result.List {
+		if card.MemberCardID == cardID {
+			return
+		}
+	}
+	t.Fatalf("issued card %d was not returned by Cards.List", cardID)
 }
 
 func testCardsCVV(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
@@ -249,7 +336,16 @@ func testCardGroupsList(t *testing.T, ctx context.Context, client *openapisdk.Cl
 }
 
 func testSharedAccountsCreate(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
-	request := openapisdk.CreateSharedAccountRequest{CardBinID: sandboxCardBinID(t, ctx, client, state), RechargeAmount: decimalOrDefault(t, "LUMINAL_OPEN_API_SHARED_ACCOUNT_CREATE_AMOUNT", "1"), AccountName: fmt.Sprintf("go-sdk-test-%d", time.Now().UnixNano())}
+	request := openapisdk.CreateSharedAccountRequest{
+		RechargeAmount: decimalOrDefault(t, "LUMINAL_OPEN_API_SHARED_ACCOUNT_CREATE_AMOUNT", "1"),
+		AccountName:    fmt.Sprintf("go-sdk-test-%d", time.Now().UnixNano()),
+	}
+	if state.cardPoolFlow {
+		request.CardPoolID = sandboxCardPoolID(t, ctx, client, state)
+		request.RechargeAmount = openapisdk.Decimal("100.00")
+	} else {
+		request.CardBinID = sandboxCardBinID(t, ctx, client, state)
+	}
 	result, err := client.SharedAccounts().Create(ctx, request)
 	requireHTTP200(t, state, "SharedAccounts.Create", err)
 	if result == nil || result.MemberSharedAccountID == 0 {
@@ -264,6 +360,41 @@ func testSharedAccountsCreate(t *testing.T, ctx context.Context, client *openapi
 		fallback, queryErr := client.SharedAccounts().Details(context.Background(), openapisdk.SharedAccountGetRequest{MemberSharedAccountID: result.MemberSharedAccountID})
 		requireHTTP200(t, state, "SharedAccounts.Details fallback", queryErr)
 		if fallback == nil || fallback.MemberSharedAccountID != result.MemberSharedAccountID {
+			t.Fatalf("shared-account details fallback invalid for %d: %#v", result.MemberSharedAccountID, fallback)
+		}
+		return
+	}
+	if webhookErr != nil {
+		t.Fatalf("wait webhook SHARED_ACCOUNT_OPEN_STATUS accountId=%d: %v", result.MemberSharedAccountID, webhookErr)
+	}
+	if payload.MemberSharedAccountID != result.MemberSharedAccountID || !strings.EqualFold(string(payload.Status), "SUCCESS") {
+		t.Fatalf("shared-account webhook = %#v", payload)
+	}
+}
+
+func testSharedAccountsCreateWithCardBinAndCardPool(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
+	poolID := sandboxCardPoolID(t, ctx, client, state)
+	cardBin := sandboxCardBinBelongingToPool(t, ctx, client, state, poolID)
+	if cardBin.CardPoolID != poolID {
+		t.Fatalf("card BIN %d belongs to pool %d, want %d", cardBin.CardBinID, cardBin.CardPoolID, poolID)
+	}
+	result, err := client.SharedAccounts().Create(ctx, openapisdk.CreateSharedAccountRequest{
+		CardBinID:      cardBin.CardBinID,
+		CardPoolID:     poolID,
+		RechargeAmount: openapisdk.Decimal("100.00"),
+		AccountName:    fmt.Sprintf("go-sdk-bin-pool-%d", time.Now().UnixNano()),
+	})
+	requireHTTP200(t, state, "SharedAccounts.CreateWithCardBinAndCardPool", err)
+	if result == nil || result.MemberSharedAccountID == 0 {
+		t.Fatalf("SharedAccounts.CreateWithCardBinAndCardPool result = %#v", result)
+	}
+	payload, webhookErr := waitSandboxWebhookResult[openapisdk.SharedAccountOpenStatusWebhook](t, ctx, state.webhooks, sandboxWebhookKey(openapisdk.SharedAccountOpenStatusEvent, strconv.FormatInt(result.MemberSharedAccountID, 10)))
+	if errors.Is(webhookErr, context.DeadlineExceeded) {
+		t.Logf("SHARED_ACCOUNT_OPEN_STATUS timed out; querying account %d", result.MemberSharedAccountID)
+		fallback, queryErr := client.SharedAccounts().Details(context.Background(), openapisdk.SharedAccountGetRequest{MemberSharedAccountID: result.MemberSharedAccountID})
+		requireHTTP200(t, state, "SharedAccounts.Details with card BIN and pool fallback", queryErr)
+		if fallback == nil || fallback.MemberSharedAccountID != result.MemberSharedAccountID ||
+			fallback.CardBinID != cardBin.CardBinID || fallback.CardPoolID != poolID {
 			t.Fatalf("shared-account details fallback invalid for %d: %#v", result.MemberSharedAccountID, fallback)
 		}
 		return
@@ -729,7 +860,11 @@ func sandboxSharedAccountID(t *testing.T, ctx context.Context, client *openapisd
 	if id != 0 {
 		return id
 	}
-	result, err := client.SharedAccounts().List(ctx, openapisdk.SharedAccountPageRequest{PageNo: 1, PageSize: 10})
+	request := openapisdk.SharedAccountPageRequest{PageNo: 1, PageSize: 10}
+	if state.cardPoolFlow {
+		request.CardPoolID = sandboxCardPoolID(t, ctx, client, state)
+	}
+	result, err := client.SharedAccounts().List(ctx, request)
 	requireHTTP200(t, state, "SharedAccounts.List", err)
 	if result == nil || len(result.List) == 0 {
 		t.Fatalf("no shared account")
@@ -738,6 +873,32 @@ func sandboxSharedAccountID(t *testing.T, ctx context.Context, client *openapisd
 	state.sharedAccountID = result.List[0].MemberSharedAccountID
 	state.mu.Unlock()
 	return state.sharedAccountID
+}
+
+func sandboxCardPoolID(t *testing.T, ctx context.Context, client *openapisdk.Client, state *sandboxState) int64 {
+	state.mu.Lock()
+	id := state.cardPoolID
+	state.mu.Unlock()
+	if id != 0 {
+		return id
+	}
+	result, err := client.CardPools().List(ctx, openapisdk.CardPoolRequest{})
+	requireHTTP200(t, state, "CardPools.List", err)
+	if len(result) == 0 {
+		t.Fatal("no card pool")
+	}
+	// Match the Java Sandbox flow: selection is intentionally based on the returned list, not canApplyAccount.
+	for _, pool := range result {
+		if pool.CardPoolID == 0 {
+			continue
+		}
+		state.mu.Lock()
+		state.cardPoolID = pool.CardPoolID
+		state.mu.Unlock()
+		return pool.CardPoolID
+	}
+	t.Fatalf("no usable card pool: %#v", result)
+	return 0
 }
 
 func sandboxCardID(t *testing.T, ctx context.Context, client *openapisdk.Client, state *sandboxState) int64 {
@@ -836,11 +997,19 @@ func sandboxCardBinID(t *testing.T, ctx context.Context, client *openapisdk.Clie
 	if id != 0 {
 		return id
 	}
-	result, err := client.Cards().Bins(ctx, openapisdk.CardBinsRequest{PageNo: 1, PageSize: 20, CardType: "SHARED", CardBin: sandboxCardBin})
+	request := openapisdk.CardBinsRequest{PageNo: 1, PageSize: 20, CardType: "SHARED", CardBin: sandboxCardBin}
+	if state.cardPoolFlow {
+		request.CardPoolID = sandboxCardPoolID(t, ctx, client, state)
+	}
+	result, err := client.Cards().Bins(ctx, request)
 	requireHTTP200(t, state, "Cards.Bins", err)
 	if result != nil {
 		for _, item := range result.List {
-			if item.CardBin != sandboxCardBin || item.CardBinID == 0 {
+			if item.CardBin != sandboxCardBin || item.CardBinID == 0 ||
+				!strings.EqualFold(string(item.CardType), "SHARED") {
+				continue
+			}
+			if state.cardPoolFlow && item.CardPoolID != 0 && item.CardPoolID != request.CardPoolID {
 				continue
 			}
 			state.mu.Lock()
@@ -853,6 +1022,23 @@ func sandboxCardBinID(t *testing.T, ctx context.Context, client *openapisdk.Clie
 	return 0
 }
 
+func sandboxCardBinBelongingToPool(t *testing.T, ctx context.Context, client *openapisdk.Client, state *sandboxState, poolID int64) openapisdk.CardBinResponse {
+	result, err := client.Cards().Bins(ctx, openapisdk.CardBinsRequest{
+		PageNo: 1, PageSize: 20, CardPoolID: poolID, CardType: openapisdk.CardTypeShared, CardBin: sandboxCardBin,
+	})
+	requireHTTP200(t, state, "Cards.Bins for shared-account card BIN and pool", err)
+	if result != nil {
+		for _, item := range result.List {
+			if item.CardBin == sandboxCardBin && item.CardBinID != 0 &&
+				strings.EqualFold(string(item.CardType), "SHARED") && item.CardPoolID == poolID {
+				return item
+			}
+		}
+	}
+	t.Fatalf("card BIN %s does not belong to card pool %d", sandboxCardBin, poolID)
+	return openapisdk.CardBinResponse{}
+}
+
 func sandboxIssueTaskID(t *testing.T, ctx context.Context, client *openapisdk.Client, state *sandboxState) int64 {
 	state.mu.Lock()
 	id := state.taskID
@@ -861,7 +1047,16 @@ func sandboxIssueTaskID(t *testing.T, ctx context.Context, client *openapisdk.Cl
 		return id
 	}
 	pk := requiredPrivateKey(t)
-	req := openapisdk.IssueCardRequest{ApplyCount: intEnvOrDefault("LUMINAL_OPEN_API_CARD_APPLY_COUNT", 1), CardBinID: sandboxCardBinID(t, ctx, client, state), CardGroupID: sandboxCardGroupID(t, ctx, client, state), CardName: fmt.Sprintf("go-sdk-test-%d", time.Now().UnixNano()), CardType: "SHARED", MemberSharedAccountID: sandboxSharedAccountID(t, ctx, client, state), MonthLimit: decimalOrDefault(t, "LUMINAL_OPEN_API_CARD_MONTH_LIMIT", "1"), RechargeAmount: decimalOrDefault(t, "LUMINAL_OPEN_API_CARD_RECHARGE_AMOUNT", "1")}
+	req := openapisdk.IssueCardRequest{
+		ApplyCount:            intEnvOrDefault("LUMINAL_OPEN_API_CARD_APPLY_COUNT", 1),
+		CardBinID:             sandboxCardBinID(t, ctx, client, state),
+		CardGroupID:           sandboxCardGroupID(t, ctx, client, state),
+		CardName:              fmt.Sprintf("go-sdk-test-%d", time.Now().UnixNano()),
+		CardType:              "SHARED",
+		MemberSharedAccountID: sandboxSharedAccountID(t, ctx, client, state),
+		MonthLimit:            decimalOrDefault(t, "LUMINAL_OPEN_API_CARD_MONTH_LIMIT", "1"),
+		RechargeAmount:        decimalOrDefault(t, "LUMINAL_OPEN_API_CARD_RECHARGE_AMOUNT", "1"),
+	}
 	sig, err := openapisdk.SignCanonicalJSON(req, pk)
 	if err != nil {
 		t.Fatalf("SignCanonicalJSON: %v", err)

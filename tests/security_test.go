@@ -236,7 +236,7 @@ func TestClientHTTPLoggingRedactsSensitiveHeadersAndJSON(t *testing.T) {
 	if _, err = client.Auth().RefreshToken(context.Background(), "request-refresh-secret"); err != nil {
 		t.Fatalf("RefreshToken: %v", err)
 	}
-	if _, err = client.Cards().Issue(context.Background(), IssueCardRequest{}, "signature-secret"); err != nil {
+	if _, err = client.Cards().Issue(context.Background(), IssueCardRequest{CardBinID: 1}, "signature-secret"); err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
 

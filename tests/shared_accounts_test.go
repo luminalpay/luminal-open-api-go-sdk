@@ -23,6 +23,39 @@ func TestSharedAccountsAPICreate(t *testing.T) {
 	}
 }
 
+func TestSharedAccountsAPICreateSupportsCardPoolWithoutCardBin(t *testing.T) {
+	request := CreateSharedAccountRequest{
+		CardPoolID:     9001,
+		RechargeAmount: Decimal("100.00"),
+		AccountName:    "Pool account",
+	}
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/shared-account/create",
+		authorization: "Bearer access",
+		body:          canonicalTestBody(t, request),
+		responseData:  `{"memberSharedAccountId":2001}`,
+	})
+
+	result, err := client.WithBearerToken("access").SharedAccounts().Create(context.Background(), request)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if result.MemberSharedAccountID != 2001 {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestSharedAccountsAPICreateRequiresAtLeastOneCardSelector(t *testing.T) {
+	client, err := NewClient("http://127.0.0.1")
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if _, err = client.WithBearerToken("access").SharedAccounts().Create(
+		context.Background(), CreateSharedAccountRequest{AccountName: "Invalid"}); err == nil {
+		t.Fatal("Create error = nil, want missing-card-selector error")
+	}
+}
+
 func TestSharedAccountsAPIList(t *testing.T) {
 	request := SharedAccountPageRequest{PageNo: 1, PageSize: 10, AccountName: "Treasury"}
 	client := newEndpointClient(t, endpointExpectation{
@@ -36,6 +69,24 @@ func TestSharedAccountsAPIList(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 	if result.Total != 1 || len(result.List) != 1 || result.List[0].AccountName != "Treasury" {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestSharedAccountsAPIListSupportsCardPoolFilterAndFields(t *testing.T) {
+	request := SharedAccountPageRequest{PageNo: 1, PageSize: 10, CardPoolID: 9001}
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/shared-account/list",
+		authorization: "Bearer access",
+		body:          canonicalTestBody(t, request),
+		responseData:  `{"total":1,"list":[{"memberSharedAccountId":2001,"cardPoolId":9001,"poolName":"Main Pool"}]}`,
+	})
+
+	result, err := client.WithBearerToken("access").SharedAccounts().List(context.Background(), request)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if result.Total != 1 || len(result.List) != 1 || result.List[0].CardPoolID != 9001 || result.List[0].PoolName != "Main Pool" {
 		t.Fatalf("result = %#v", result)
 	}
 }

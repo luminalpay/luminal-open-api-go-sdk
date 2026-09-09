@@ -266,6 +266,9 @@ func (c *Client) Transactions() *TransactionsAPI { return &TransactionsAPI{clien
 // SharedAccounts returns shared-account operations.
 func (c *Client) SharedAccounts() *SharedAccountsAPI { return &SharedAccountsAPI{client: c} }
 
+// CardPools returns card-pool operations.
+func (c *Client) CardPools() *CardPoolsAPI { return &CardPoolsAPI{client: c} }
+
 // Cards returns card operations.
 func (c *Client) Cards() *CardsAPI { return &CardsAPI{client: c} }
 

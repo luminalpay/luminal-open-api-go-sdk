@@ -1,6 +1,9 @@
 package openapisdk
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 const sharedAccountsPath = "/open-api/v1/shared-account"
 
@@ -11,6 +14,9 @@ type SharedAccountsAPI struct {
 
 // Create creates and initially funds a shared account.
 func (a *SharedAccountsAPI) Create(ctx context.Context, request CreateSharedAccountRequest) (*SharedAccountIDResponse, error) {
+	if request.CardBinID == 0 && request.CardPoolID == 0 {
+		return nil, errors.New("at least one of cardBinId or cardPoolId must be provided")
+	}
 	result := new(SharedAccountIDResponse)
 	if err := a.client.post(ctx, sharedAccountsPath+"/create", request, nil, true, result); err != nil {
 		return nil, err
