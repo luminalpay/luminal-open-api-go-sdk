@@ -172,7 +172,7 @@ Unless noted otherwise, endpoints use HTTP `POST`. `CardHolders().Countries` use
 | `Auth().RefreshToken` | `/open-api/v1/auth/refresh-token` | Exchange a refresh token for a new token. |
 | `Auth().Logout` | `/open-api/v1/auth/logout` | Invalidate the configured bearer token. |
 | `Accounts().List` | `/open-api/v1/accounts` | List wallet accounts. |
-| `Transactions().List` | `/open-api/v1/transactions/list` | List wallet transactions. |
+| `Transactions().List` | `/open-api/v1/transactions/list` | List wallet transactions; supports type, order number, time, and card filters. |
 | `CardPools().List` | `/open-api/v1/cards/pools` | List available card pools as a plain list. |
 | `SharedAccounts().Create` | `/open-api/v1/shared-account/create` | Create and fund a shared account. |
 | `SharedAccounts().List` | `/open-api/v1/shared-account/list` | List shared accounts. |
@@ -245,6 +245,9 @@ case openapisdk.WebhookEventTypeCardStatus:
 	payload := event.Payload.(openapisdk.CardStatusWebhook)
 	// Process payload, then persist event.EventID for idempotency.
 	_ = payload
+case openapisdk.WebhookEventTypeWalletTransactions:
+	payload := event.Payload.(openapisdk.WalletTransactionWebhook)
+	_ = payload
 case openapisdk.WebhookEventTypeCardTransactions:
 	payload := event.Payload.(openapisdk.TransactionWebhook)
 	_ = payload
@@ -255,6 +258,7 @@ Supported events:
 
 | Event | Payload model | Description |
 |---|---|---|
+| `WALLET_TRANSACTIONS` | `WalletTransactionWebhook` | Wallet transaction notification; payload matches `WalletTransactionResponse`. |
 | `CARD_TRANSACTIONS` | `TransactionWebhook` | Card transaction update. |
 | `CARD_SETTLE_STATUS` | `TransactionWebhook` | Local card settlement status update. |
 | `CARD_STATUS` | `CardStatusWebhook` | Card status change. |

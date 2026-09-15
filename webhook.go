@@ -17,6 +17,7 @@ var ErrWebhookBodyTooLarge = errors.New("webhook body exceeds the configured lim
 type WebhookEventType string
 
 const (
+	WebhookEventTypeWalletTransactions            WebhookEventType = "WALLET_TRANSACTIONS"
 	WebhookEventTypeCardTransactions              WebhookEventType = "CARD_TRANSACTIONS"
 	WebhookEventTypeCardSettleStatus              WebhookEventType = "CARD_SETTLE_STATUS"
 	WebhookEventTypeCardStatus                    WebhookEventType = "CARD_STATUS"
@@ -30,6 +31,7 @@ const (
 
 // Short aliases keep event switches readable while preserving explicit exported names above.
 const (
+	WalletTransactionsEvent            = WebhookEventTypeWalletTransactions
 	CardTransactionsEvent              = WebhookEventTypeCardTransactions
 	CardSettleStatusEvent              = WebhookEventTypeCardSettleStatus
 	CardStatusEvent                    = WebhookEventTypeCardStatus
@@ -175,6 +177,8 @@ func ParseWebhookWithPublicKeyPEM(eventHeader, eventID string, rawBody []byte, s
 func decodeWebhookPayload(eventType WebhookEventType, rawBody []byte) (any, error) {
 	var payload any
 	switch eventType {
+	case WebhookEventTypeWalletTransactions:
+		payload = new(WalletTransactionWebhook)
 	case WebhookEventTypeCardOpenStatus:
 		payload = new(CardOpenStatusWebhook)
 	case WebhookEventTypeCardStatus:
@@ -198,6 +202,8 @@ func decodeWebhookPayload(eventType WebhookEventType, rawBody []byte) (any, erro
 
 func webhookPayloadTypeName(eventType WebhookEventType) string {
 	switch eventType {
+	case WebhookEventTypeWalletTransactions:
+		return "WalletTransactionWebhook"
 	case WebhookEventTypeCardOpenStatus:
 		return "CardOpenStatusWebhook"
 	case WebhookEventTypeCardStatus:
@@ -217,6 +223,8 @@ func webhookPayloadTypeName(eventType WebhookEventType) string {
 
 func dereferenceWebhookPayload(value any) any {
 	switch payload := value.(type) {
+	case *WalletTransactionWebhook:
+		return *payload
 	case *CardOpenStatusWebhook:
 		return *payload
 	case *CardStatusWebhook:
@@ -234,7 +242,8 @@ func dereferenceWebhookPayload(value any) any {
 
 func isSupportedWebhookEvent(eventType WebhookEventType) bool {
 	switch eventType {
-	case WebhookEventTypeCardTransactions,
+	case WebhookEventTypeWalletTransactions,
+		WebhookEventTypeCardTransactions,
 		WebhookEventTypeCardSettleStatus,
 		WebhookEventTypeCardStatus,
 		WebhookEventTypeCardOpenStatus,

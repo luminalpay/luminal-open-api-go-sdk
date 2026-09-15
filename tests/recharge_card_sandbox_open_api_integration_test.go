@@ -46,10 +46,11 @@ type rechargeSandboxState struct {
 }
 
 type rechargeSandboxWebhookWaiter struct {
-	mu     sync.Mutex
-	events map[string]any
-	notify chan struct{}
-	err    error
+	mu                 sync.Mutex
+	events             map[string]any
+	walletTransactions []openapisdk.WalletTransactionWebhook
+	notify             chan struct{}
+	err                error
 }
 
 // TestRechargeCardSandboxAllAPIs mirrors RechargeCardSandboxOpenApiIntegrationTest.java.
@@ -602,6 +603,11 @@ func rechargeAwaitOperation(t *testing.T, ctx context.Context, client *openapisd
 		t.Fatalf("wait webhook %s operationRecordId=%d: %v", expectedType, operationID, err)
 	}
 	rechargeValidateOperation(t, state, operationID, payload.MemberCardOperationRecordID, expectedType, payload.MemberCardID, payload.CardType, payload.OperationType, payload.Status, payload.Message)
+	if strings.EqualFold(expectedType, rechargeSandboxLimitOpType) {
+		if payload.TotalLimit == "" || payload.DailyLimit == "" || payload.MonthLimit == "" {
+			t.Fatalf("recharge-card limit webhook is missing limit fields: %#v", payload)
+		}
+	}
 	return &openapisdk.RechargeCardOperationRecordResponse{
 		MemberCardOperationRecordID: payload.MemberCardOperationRecordID,
 		MemberCardID:                payload.MemberCardID,
@@ -892,6 +898,12 @@ func newRechargeSandboxWebhookWaiter() *rechargeSandboxWebhookWaiter {
 	return &rechargeSandboxWebhookWaiter{events: make(map[string]any), notify: make(chan struct{})}
 }
 
+func (w *rechargeSandboxWebhookWaiter) recordWalletTransaction(payload openapisdk.WalletTransactionWebhook) {
+	w.mu.Lock()
+	w.walletTransactions = append(w.walletTransactions, payload)
+	w.mu.Unlock()
+}
+
 func (w *rechargeSandboxWebhookWaiter) publish(key string, payload any) {
 	w.mu.Lock()
 	w.events[key] = payload
@@ -1048,7 +1060,7 @@ func rechargeWebhookEvent(eventType openapisdk.WebhookEventType) bool {
 	switch eventType {
 	case openapisdk.CardOpenStatusEvent, openapisdk.CardStatusEvent, openapisdk.CardRechargeStatusEvent,
 		openapisdk.CardWithdrawStatusEvent, openapisdk.CardLimitStatusEvent, openapisdk.CardTransactionsEvent,
-		openapisdk.CardSettleStatusEvent:
+		openapisdk.CardSettleStatusEvent, openapisdk.WalletTransactionsEvent:
 		return true
 	default:
 		return false
@@ -1074,6 +1086,8 @@ func recordRechargeWebhook(waiter *rechargeSandboxWebhookWaiter, eventType opena
 		} else if eventType == openapisdk.CardSettleStatusEvent {
 			waiter.publish(rechargeWebhookKey(eventType, value.MemberCardTransactionID), value)
 		}
+	case openapisdk.WalletTransactionWebhook:
+		waiter.recordWalletTransaction(value)
 	}
 }
 

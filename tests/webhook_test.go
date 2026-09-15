@@ -51,6 +51,24 @@ func TestParseWebhookSupportsEveryEventType(t *testing.T) {
 			},
 		},
 		{
+			name:      "wallet transactions",
+			eventType: WebhookEventTypeWalletTransactions,
+			body:      `{"transactionNo":10001,"memberNo":9,"walletNo":11,"orderNo":"ORD-20260701-01","type":101,"direction":1,"amount":12.34,"fee":0.12,"currency":"USD","beforeBalance":100,"afterBalance":112.22,"status":1,"remark":"deposit","createTime":"2026-07-01T10:15:30","memberCardId":5,"cardNumber":"****1234"}`,
+			check: func(t *testing.T, payload any) {
+				value, ok := payload.(WalletTransactionWebhook)
+				if !ok || value.TransactionNo != 10001 || value.MemberNo != 9 || value.WalletNo != 11 ||
+					value.OrderNo != "ORD-20260701-01" || value.Type != WalletTransactionTypeDeposit ||
+					value.Direction != WalletTransactionDirectionTransferInto || value.Amount != Decimal("12.34") ||
+					value.Fee != Decimal("0.12") || value.Currency != CurrencyCode("USD") ||
+					value.BeforeBalance != Decimal("100") || value.AfterBalance != Decimal("112.22") ||
+					value.Status != WalletTransactionStatusSuccess || value.Remark != "deposit" ||
+					value.CreateTime != LocalDateTime("2026-07-01T10:15:30") || value.MemberCardID != 5 ||
+					value.CardNumber != "****1234" {
+					t.Fatalf("payload = %#v", payload)
+				}
+			},
+		},
+		{
 			name:      "card status",
 			eventType: WebhookEventTypeCardStatus,
 			body:      `{"memberCardId":"12","cardStatus":"ACTIVE","memberNo":"member-1"}`,
@@ -175,10 +193,12 @@ func TestParseWebhookSupportsNewCardOperationEvents(t *testing.T) {
 		{
 			name:      "limit status",
 			eventType: WebhookEventTypeCardLimitStatus,
-			body:      `{"memberCardOperationRecordId":603,"memberCardId":5,"cardType":"RECHARGE","operationType":"MODIFY_LIMITS","status":"SUCCESS","message":"limit updated","updateTime":"2026-09-01T10:15:30"}`,
+			body:      `{"memberCardOperationRecordId":603,"memberCardId":5,"cardType":"RECHARGE","operationType":"MODIFY_LIMITS","totalLimit":100,"dailyLimit":50,"monthLimit":500,"status":"SUCCESS","message":"limit updated","updateTime":"2026-09-01T10:15:30"}`,
 			check: func(t *testing.T, payload any) {
 				value, ok := payload.(RechargeCardTransferStatusWebhook)
-				if !ok || value.MemberCardOperationRecordID != 603 || value.OperationType != "MODIFY_LIMITS" || value.Status != "SUCCESS" {
+				if !ok || value.MemberCardOperationRecordID != 603 || value.OperationType != "MODIFY_LIMITS" ||
+					value.TotalLimit != Decimal("100") || value.DailyLimit != Decimal("50") ||
+					value.MonthLimit != Decimal("500") || value.Status != "SUCCESS" {
 					t.Fatalf("payload = %#v", payload)
 				}
 			},

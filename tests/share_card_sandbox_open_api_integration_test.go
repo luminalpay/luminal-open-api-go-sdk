@@ -70,10 +70,11 @@ type sandboxState struct {
 }
 
 type sandboxWebhookWaiter struct {
-	mu     sync.Mutex
-	events map[string]any
-	notify chan struct{}
-	err    error
+	mu                 sync.Mutex
+	events             map[string]any
+	walletTransactions []openapisdk.WalletTransactionWebhook
+	notify             chan struct{}
+	err                error
 }
 
 const sandboxWebhookQueryTimeout = 30 * time.Second
@@ -486,9 +487,46 @@ func testCardsIssue(t *testing.T, ctx context.Context, client *openapisdk.Client
 }
 
 func testCardsModifyLimit(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
-	result, err := client.Cards().ModifyLimit(ctx, openapisdk.CardLimitUpdateRequest{MemberCardID: sandboxCardID(t, ctx, client, state), TotalLimit: decimalOrDefault(t, "LUMINAL_OPEN_API_CARD_TOTAL_LIMIT", "1000")})
-	requireHTTP200(t, state, "Cards.ModifyLimit", err)
-	_ = result
+	cardID := sandboxCardID(t, ctx, client, state)
+	operationID, err := client.Cards().ModifyLimitAsync(ctx, openapisdk.CardLimitUpdateRequest{
+		MemberCardID: cardID,
+		TotalLimit:   decimalOrDefault(t, "LUMINAL_OPEN_API_CARD_TOTAL_LIMIT", "1000"),
+	})
+	requireHTTP200(t, state, "Cards.ModifyLimitAsync", err)
+	if operationID == 0 {
+		t.Fatal("Cards.ModifyLimitAsync returned zero operation ID")
+	}
+	payload, webhookErr := waitSandboxWebhookResult[openapisdk.RechargeCardTransferStatusWebhook](
+		t, ctx, state.webhooks, sandboxWebhookKey(openapisdk.CardLimitStatusEvent, strconv.FormatInt(operationID, 10)))
+	if errors.Is(webhookErr, context.DeadlineExceeded) {
+		t.Logf("CARD_LIMIT_STATUS webhook timed out; querying operation record %d", operationID)
+		result, queryErr := client.Cards().OperationRecord(context.Background(), openapisdk.NewRechargeCardOperationRecordRequest(operationID))
+		requireHTTP200(t, state, "Cards.OperationRecord limit fallback", queryErr)
+		if result == nil || !sandboxWebhookTerminal(result.Status) {
+			t.Fatalf("CARD_LIMIT_STATUS webhook timed out after %s and operation is not final: %#v", sandboxWebhookWaitDuration(), result)
+		}
+		if result.MemberCardOperationRecordID != operationID || result.MemberCardID != cardID ||
+			result.CardType != openapisdk.CardTypeShared || !strings.EqualFold(result.OperationType, "MODIFY_LIMITS") {
+			t.Fatalf("unexpected shared-card limit operation: %#v", result)
+		}
+		if strings.EqualFold(result.Status, string(openapisdk.RechargeCardOperationStatusFail)) {
+			t.Fatalf("CARD_LIMIT_STATUS operation failed: id=%d message=%s", operationID, result.Message)
+		}
+		return
+	}
+	if webhookErr != nil {
+		t.Fatalf("wait webhook CARD_LIMIT_STATUS operationRecordId=%d: %v", operationID, webhookErr)
+	}
+	if payload.MemberCardOperationRecordID != operationID || payload.MemberCardID != cardID ||
+		payload.CardType != openapisdk.CardTypeShared || !strings.EqualFold(payload.OperationType, "MODIFY_LIMITS") {
+		t.Fatalf("unexpected shared-card limit webhook: %#v", payload)
+	}
+	if strings.EqualFold(payload.Status, string(openapisdk.RechargeCardOperationStatusFail)) {
+		t.Fatalf("CARD_LIMIT_STATUS operation failed: id=%d message=%s", operationID, payload.Message)
+	}
+	if payload.TotalLimit == "" || payload.DailyLimit != "" || payload.MonthLimit != "" {
+		t.Fatalf("shared-card limit webhook has invalid limit fields: %#v", payload)
+	}
 }
 
 func testCardsFreeze(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
@@ -575,6 +613,12 @@ func testAuthLogout(t *testing.T, ctx context.Context, client *openapisdk.Client
 
 func newSandboxWebhookWaiter() *sandboxWebhookWaiter {
 	return &sandboxWebhookWaiter{events: make(map[string]any), notify: make(chan struct{})}
+}
+
+func (w *sandboxWebhookWaiter) recordWalletTransaction(payload openapisdk.WalletTransactionWebhook) {
+	w.mu.Lock()
+	w.walletTransactions = append(w.walletTransactions, payload)
+	w.mu.Unlock()
 }
 
 func (w *sandboxWebhookWaiter) publish(key string, payload any) {
@@ -686,7 +730,9 @@ func startSandboxWebhookServer(t *testing.T, waiter *sandboxWebhookWaiter, clien
 		}
 		eventType := openapisdk.WebhookEventType(request.Header.Get("event"))
 		switch eventType {
-		case openapisdk.CardStatusEvent, openapisdk.CardOpenStatusEvent, openapisdk.SharedAccountOpenStatusEvent, openapisdk.SharedAccountFundTransactionsEvent:
+		case openapisdk.WalletTransactionsEvent, openapisdk.CardStatusEvent, openapisdk.CardOpenStatusEvent,
+			openapisdk.SharedAccountOpenStatusEvent, openapisdk.SharedAccountFundTransactionsEvent,
+			openapisdk.CardLimitStatusEvent:
 		default:
 			response.WriteHeader(http.StatusOK)
 			return
@@ -707,6 +753,8 @@ func startSandboxWebhookServer(t *testing.T, waiter *sandboxWebhookWaiter, clien
 			return
 		}
 		switch payload := event.Payload.(type) {
+		case openapisdk.WalletTransactionWebhook:
+			waiter.recordWalletTransaction(payload)
 		case openapisdk.CardStatusWebhook:
 			waiter.publish(sandboxWebhookKey(event.Type, payload.MemberCardID), payload)
 		case openapisdk.CardOpenStatusWebhook:
@@ -716,6 +764,10 @@ func startSandboxWebhookServer(t *testing.T, waiter *sandboxWebhookWaiter, clien
 		case openapisdk.SharedAccountOpenStatusWebhook:
 			if sandboxWebhookTerminal(string(payload.Status)) {
 				waiter.publish(sandboxWebhookKey(event.Type, strconv.FormatInt(payload.MemberSharedAccountID, 10)), payload)
+			}
+		case openapisdk.RechargeCardTransferStatusWebhook:
+			if event.Type == openapisdk.CardLimitStatusEvent && sandboxWebhookTerminal(payload.Status) {
+				waiter.publish(sandboxWebhookKey(event.Type, strconv.FormatInt(payload.MemberCardOperationRecordID, 10)), payload)
 			}
 		case openapisdk.TransactionWebhook:
 			if sandboxWebhookTerminal(string(payload.Status)) {

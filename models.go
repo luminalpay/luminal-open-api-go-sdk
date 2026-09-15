@@ -230,6 +230,7 @@ type WalletTransactionRequest struct {
 	PageNo       int                   `json:"pageNo,omitempty"`
 	PageSize     int                   `json:"pageSize,omitempty"`
 	Type         WalletTransactionType `json:"type,omitempty"`
+	OrderNo      string                `json:"orderNo,omitempty"`
 	CreateTime   []LocalDateTime       `json:"createTime,omitempty"`
 	MemberCardID int64                 `json:"memberCardId,omitempty"`
 }
@@ -664,6 +665,27 @@ type SharedAccountOpenStatusWebhook struct {
 	Status                         SharedAccountOpenStatus `json:"status"`
 }
 
+// WalletTransactionWebhook is the WALLET_TRANSACTIONS payload. Its fields
+// match WalletTransactionResponse and the wallet transaction API response.
+type WalletTransactionWebhook struct {
+	TransactionNo int64                      `json:"transactionNo"`
+	MemberNo      int64                      `json:"memberNo"`
+	WalletNo      int64                      `json:"walletNo"`
+	OrderNo       string                     `json:"orderNo"`
+	Type          WalletTransactionType      `json:"type"`
+	Direction     WalletTransactionDirection `json:"direction"`
+	Amount        Decimal                    `json:"amount"`
+	Fee           Decimal                    `json:"fee"`
+	Currency      CurrencyCode               `json:"currency"`
+	BeforeBalance Decimal                    `json:"beforeBalance"`
+	AfterBalance  Decimal                    `json:"afterBalance"`
+	Status        WalletTransactionStatus    `json:"status"`
+	Remark        string                     `json:"remark"`
+	CreateTime    LocalDateTime              `json:"createTime"`
+	MemberCardID  int64                      `json:"memberCardId"`
+	CardNumber    string                     `json:"cardNumber"`
+}
+
 // TransactionWebhook is shared by card and shared-account transaction events.
 type TransactionWebhook struct {
 	MemberCardTransactionID    string          `json:"memberCardTransactionId"`
@@ -709,6 +731,9 @@ type RechargeCardTransferStatusWebhook struct {
 	Amount                      Decimal       `json:"amount"`
 	CurrencyCode                CurrencyCode  `json:"currencyCode"`
 	Balance                     Decimal       `json:"balance"`
+	TotalLimit                  Decimal       `json:"totalLimit"`
+	DailyLimit                  Decimal       `json:"dailyLimit"`
+	MonthLimit                  Decimal       `json:"monthLimit"`
 	Status                      string        `json:"status"`
 	Message                     string        `json:"message"`
 	UpdateTime                  LocalDateTime `json:"updateTime"`

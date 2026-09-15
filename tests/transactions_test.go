@@ -7,7 +7,7 @@ import (
 )
 
 func TestTransactionsAPIList(t *testing.T) {
-	request := WalletTransactionRequest{PageNo: 1, PageSize: 10, Type: 2}
+	request := WalletTransactionRequest{PageNo: 1, PageSize: 10, Type: 2, OrderNo: "ORD-20260701-01"}
 	client := newEndpointClient(t, endpointExpectation{
 		path:          "/open-api/v1/transactions/list",
 		authorization: "Bearer access",
