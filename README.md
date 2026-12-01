@@ -4,7 +4,7 @@ Standalone Go SDK for every enabled Luminal Open API controller endpoint and web
 
 ## Requirements
 
-- Go 1.22+
+- Go 1.27.4+
 - No third-party dependencies
 
 

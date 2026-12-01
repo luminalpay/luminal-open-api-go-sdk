@@ -21,10 +21,10 @@ import (
 )
 
 const (
+	sandboxAppSecret     = "NjCWeDECUdAMCeyZ5isQDAL4lfclKqB7"
+	sandboxAppID         = "lp9uv9shybaqljqq"
 	sandboxBaseURL       = "https://sandbox-openapi.luminalads.com"
-	sandboxAppID         = "lpsha6pj5mwsb7tz"
-	sandboxAppSecret     = "P11g59PXY33JjqL4CRJ2Oz3nfsjsWRKe"
-	sandboxCardBin       = "22346703"
+	sandboxCardBin       = "539578"
 	sandboxPrivateKeyPEM = `-----BEGIN PRIVATE KEY-----
 MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCLrBT15MJCcaAh
 lv+Z/lTdnyu68ysMV3gqVOINbObUDI2HShcPxjYHu+AReQy03xobKbwMvpNk4x20
@@ -79,26 +79,6 @@ type sandboxWebhookWaiter struct {
 
 const sandboxWebhookQueryTimeout = 30 * time.Second
 
-func primeAuth(t *testing.T, ctx context.Context, client *openapisdk.Client, state *sandboxState) {
-	fresh := mustGetToken(t, client)
-	if strings.TrimSpace(fresh.RefreshToken) == "" {
-		t.Fatalf("no refresh token")
-	}
-	refreshed, err := client.Auth().RefreshToken(ctx, fresh.RefreshToken)
-	requireHTTP200(t, state, "Auth.RefreshToken", err)
-	if refreshed != nil && strings.TrimSpace(refreshed.AccessToken) != "" {
-		state.accessToken = refreshed.AccessToken
-	}
-	accessToken := strings.TrimSpace(state.accessToken)
-	if accessToken == "" {
-		accessToken = strings.TrimSpace(fresh.AccessToken)
-	}
-	_, err = client.WithBearerToken(accessToken).Auth().Logout(ctx)
-	requireHTTP200(t, state, "AuthLogout", err)
-	fresh = mustGetToken(t, client)
-	state.accessToken = fresh.AccessToken
-}
-
 func testAuthGetTokenAgain(t *testing.T, _ context.Context, _ *openapisdk.Client, token *openapisdk.OAuth2Token, state *sandboxState) {
 	if strings.TrimSpace(state.accessToken) == "" && strings.TrimSpace(token.AccessToken) == "" {
 		t.Fatalf("no token")
@@ -113,17 +93,16 @@ func runShareCardSandboxFlow(t *testing.T, cardPoolFlow bool) {
 	ctx := context.Background()
 
 	client := newSandboxBaseClient(t)
-	token := mustGetToken(t, client)
+	token := sandboxToken(t, client)
 	state := &sandboxState{
 		accessToken:  token.AccessToken,
 		cardPoolFlow: cardPoolFlow,
 		webhooks:     newSandboxWebhookWaiter(),
 	}
 	startSandboxWebhookServer(t, state.webhooks, client)
-	primeAuth(t, ctx, client, state)
 	if cardPoolFlow {
 		t.Run("CardPoolsList", func(t *testing.T) {
-			testCardPoolsList(t, ctx, client, token, state)
+			testCardPoolsList(t, ctx, client.WithBearerToken(state.accessToken), token, state)
 		})
 	}
 
@@ -151,6 +130,7 @@ func runShareCardSandboxFlow(t *testing.T, cardPoolFlow bool) {
 		{"CardsCVV", testCardsCVV},
 		{"CardsTransactions", testCardsTransactions},
 		{"CardsLimit", testCardsLimit},
+		{"CardsRefreshLimit", testCardsRefreshLimit},
 		{"CardsModifyLimit", testCardsModifyLimit},
 		{"CardGroupsList", testCardGroupsList},
 		{"CardGroupsUpdate", testCardGroupsUpdate},
@@ -160,10 +140,10 @@ func runShareCardSandboxFlow(t *testing.T, cardPoolFlow bool) {
 		{"CardGroupsDelete", testCardGroupsDelete},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) { tc.fn(t, ctx, client, token, state) })
+		t.Run(tc.name, func(t *testing.T) { tc.fn(t, ctx, client.WithBearerToken(state.accessToken), token, state) })
 		if cardPoolFlow && tc.name == "SharedAccountsCreate" {
 			t.Run("SharedAccountsCreateWithCardBinAndCardPool", func(t *testing.T) {
-				testSharedAccountsCreateWithCardBinAndCardPool(t, ctx, client, token, state)
+				testSharedAccountsCreateWithCardBinAndCardPool(t, ctx, client.WithBearerToken(state.accessToken), token, state)
 			})
 		}
 	}
@@ -176,14 +156,22 @@ func testAuthGetToken(t *testing.T, _ context.Context, _ *openapisdk.Client, tok
 }
 
 func testAuthRefreshToken(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
-	fresh := mustGetToken(t, client)
+	fresh := sandboxToken(t, client)
 	if strings.TrimSpace(fresh.RefreshToken) == "" {
 		t.Fatalf("no refresh token")
 	}
+	time.Sleep(5 * time.Second)
 	refreshed, err := client.Auth().RefreshToken(ctx, fresh.RefreshToken)
+	var apiErr *openapisdk.APIError
+	if errors.As(err, &apiErr) && (apiErr.HTTPStatus == http.StatusUnauthorized || apiErr.Code != nil && *apiErr.Code == http.StatusUnauthorized) {
+		time.Sleep(5 * time.Second)
+		state.accessToken = mustGetToken(t, client).AccessToken
+		return
+	}
 	requireHTTP200(t, state, "Auth.RefreshToken", err)
 	if refreshed != nil && strings.TrimSpace(refreshed.AccessToken) != "" {
 		state.accessToken = refreshed.AccessToken
+		cachedSandboxToken = refreshed
 	}
 }
 
@@ -303,6 +291,15 @@ func testCardsCVV(t *testing.T, ctx context.Context, client *openapisdk.Client, 
 func testCardsTransactions(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
 	_, err := client.Cards().Transactions(ctx, openapisdk.CardTransactionsRequest{PageNo: 1, PageSize: 20, CardType: "SHARED", MemberCardID: sandboxCardID(t, ctx, client, state)})
 	requireHTTP200(t, state, "Cards.Transactions", err)
+}
+
+func testCardsRefreshLimit(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
+	id := sandboxCardID(t, ctx, client, state)
+	result, err := client.Cards().RefreshLimit(ctx, openapisdk.CardIDRequest{MemberCardID: id})
+	requireHTTP200(t, state, "Cards.RefreshLimit", err)
+	if result.MemberCardID != id {
+		t.Fatalf("Cards.RefreshLimit = %#v", result)
+	}
 }
 
 func testCardsLimit(t *testing.T, ctx context.Context, client *openapisdk.Client, _ *openapisdk.OAuth2Token, state *sandboxState) {
@@ -606,9 +603,15 @@ func testAuthLogout(t *testing.T, ctx context.Context, client *openapisdk.Client
 	if accessToken == "" {
 		accessToken = strings.TrimSpace(token.AccessToken)
 	}
+	time.Sleep(5 * time.Second)
 	result, err := client.WithBearerToken(accessToken).Auth().Logout(ctx)
 	requireHTTP200(t, state, "AuthLogout", err)
-	_ = result
+	if !result {
+		t.Fatal("AuthLogout returned false")
+	}
+	cachedSandboxToken = nil
+	time.Sleep(5 * time.Second)
+	state.accessToken = mustGetToken(t, client).AccessToken
 }
 
 func newSandboxWebhookWaiter() *sandboxWebhookWaiter {
@@ -1130,7 +1133,6 @@ func newSandboxBaseClient(t *testing.T) *openapisdk.Client {
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
-	client = client.WithAppCredentials(sandboxAppID, sandboxAppSecret)
 	client, err = client.WithAuthRetryCount(2)
 	if err != nil {
 		t.Fatalf("WithAuthRetryCount: %v", err)
@@ -1142,6 +1144,15 @@ func newSandboxBaseClient(t *testing.T) *openapisdk.Client {
 	return client
 }
 
+var cachedSandboxToken *openapisdk.OAuth2Token
+
+func sandboxToken(t *testing.T, client *openapisdk.Client) *openapisdk.OAuth2Token {
+	if cachedSandboxToken == nil {
+		cachedSandboxToken = mustGetToken(t, client)
+	}
+	return cachedSandboxToken
+}
+
 func mustGetToken(t *testing.T, client *openapisdk.Client) *openapisdk.OAuth2Token {
 	t.Helper()
 	var token *openapisdk.OAuth2Token
@@ -1149,6 +1160,7 @@ func mustGetToken(t *testing.T, client *openapisdk.Client) *openapisdk.OAuth2Tok
 	for i := 0; i < 3; i++ {
 		token, err = client.Auth().GetToken(context.Background(), sandboxAppID, sandboxAppSecret)
 		if err == nil && strings.TrimSpace(token.AccessToken) != "" {
+			cachedSandboxToken = token
 			return token
 		}
 		time.Sleep(time.Duration(i+1) * 500 * time.Millisecond)

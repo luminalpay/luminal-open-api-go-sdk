@@ -109,6 +109,23 @@ func TestCardsAPILimit(t *testing.T) {
 	}
 }
 
+func TestCardsAPIRefreshLimit(t *testing.T) {
+	request := CardIDRequest{MemberCardID: 12}
+	client := newEndpointClient(t, endpointExpectation{
+		path:          "/open-api/v1/cards/limit/refresh",
+		authorization: "Bearer access",
+		body:          canonicalTestBody(t, request),
+		responseData:  `{"memberCardId":12,"totalLimit":1000,"balance":900}`,
+	})
+	result, err := client.WithBearerToken("access").Cards().RefreshLimit(context.Background(), request)
+	if err != nil {
+		t.Fatalf("RefreshLimit: %v", err)
+	}
+	if result.MemberCardID != 12 || result.Balance != Decimal("900") {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
 func TestCardsAPIModifyLimit(t *testing.T) {
 	request := CardLimitUpdateRequest{MemberCardID: 12, TotalLimit: Decimal("2000")}
 	client := newEndpointClient(t, endpointExpectation{

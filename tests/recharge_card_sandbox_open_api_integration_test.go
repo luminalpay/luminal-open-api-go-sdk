@@ -17,9 +17,6 @@ import (
 )
 
 const (
-	rechargeSandboxBaseURL        = "https://sandbox-openapi.luminalads.com"
-	rechargeSandboxAppID          = "lpsha6pj5mwsb7tz"
-	rechargeSandboxAppSecret      = "P11g59PXY33JjqL4CRJ2Oz3nfsjsWRKe"
 	rechargeSandboxCardBin        = "578391"
 	rechargeSandboxWebhookPort    = "18082"
 	rechargeSandboxWebhookPath    = "/luminal-open-api-webhook"
@@ -54,10 +51,11 @@ type rechargeSandboxWebhookWaiter struct {
 }
 
 // TestRechargeCardSandboxAllAPIs mirrors RechargeCardSandboxOpenApiIntegrationTest.java.
-// It is deliberately independent from the shared-card integration flow.
 func TestRechargeCardSandboxAllAPIs(t *testing.T) {
 	ctx := context.Background()
-	client := newRechargeSandboxBaseClient(t)
+	client := newSandboxBaseClient(t)
+	token := sandboxToken(t, client)
+	client = client.WithBearerToken(token.AccessToken)
 	state := &rechargeSandboxState{webhooks: newRechargeSandboxWebhookWaiter()}
 	startRechargeSandboxWebhookServer(t, state.webhooks, client)
 
@@ -80,6 +78,7 @@ func TestRechargeCardSandboxAllAPIs(t *testing.T) {
 		{"ListCardsAssociatedWithCardholderFromSandbox", rechargeTestListAssociatedCards},
 		{"GetRechargeCardCvvFromSandbox", rechargeTestGetCVV},
 		{"GetRechargeCardLimitFromSandbox", rechargeTestGetLimit},
+		{"RefreshRechargeCardLimitFromSandbox", rechargeTestRefreshLimit},
 		{"ModifyRechargeCardLimitFromSandbox", rechargeTestModifyLimit},
 		{"RechargeCardFromSandbox", rechargeTestRecharge},
 		{"QueryRechargeOperationRecordFromSandbox", rechargeTestQueryRecharge},
@@ -96,14 +95,14 @@ func TestRechargeCardSandboxAllAPIs(t *testing.T) {
 }
 
 func rechargeTestGetToken(t *testing.T, ctx context.Context, client *openapisdk.Client, state *rechargeSandboxState) {
-	token, err := client.Auth().GetToken(ctx, rechargeSandboxAppIDValue(), rechargeSandboxAppSecretValue())
-	rechargeRequireHTTP200(t, "Auth.GetToken", err)
+	token := sandboxToken(t, client)
 	if token == nil || strings.TrimSpace(token.AccessToken) == "" {
 		t.Fatalf("Auth.GetToken result = %#v", token)
 	}
 	state.mu.Lock()
 	state.accessToken = token.AccessToken
 	state.mu.Unlock()
+	time.Sleep(5 * time.Second)
 }
 
 func rechargeTestListCardBins(t *testing.T, ctx context.Context, client *openapisdk.Client, state *rechargeSandboxState) {
@@ -269,6 +268,15 @@ func rechargeTestGetCVV(t *testing.T, ctx context.Context, client *openapisdk.Cl
 	rechargeRequireHTTP200(t, "Cards.CVV recharge", err)
 	if result == nil {
 		t.Fatal("Cards.CVV returned nil")
+	}
+}
+
+func rechargeTestRefreshLimit(t *testing.T, ctx context.Context, client *openapisdk.Client, state *rechargeSandboxState) {
+	id := rechargeCardID(t, ctx, client, state)
+	result, err := client.Cards().RefreshLimit(ctx, openapisdk.CardIDRequest{MemberCardID: id})
+	rechargeRequireHTTP200(t, "Cards.RefreshLimit recharge", err)
+	if result.MemberCardID != id {
+		t.Fatalf("Cards.RefreshLimit = %#v", result)
 	}
 }
 
@@ -862,32 +870,6 @@ func rechargeHasAssociatedCard(cards []openapisdk.CardHolderCardResponse, cardID
 		}
 	}
 	return false
-}
-
-func newRechargeSandboxBaseClient(t *testing.T) *openapisdk.Client {
-	t.Helper()
-	client, err := openapisdk.NewClient(envOrDefault("LUMINAL_OPEN_API_BASE_URL", rechargeSandboxBaseURL))
-	if err != nil {
-		t.Fatalf("NewClient recharge: %v", err)
-	}
-	client = client.WithAppCredentials(rechargeSandboxAppIDValue(), rechargeSandboxAppSecretValue())
-	client, err = client.WithAuthRetryCount(2)
-	if err != nil {
-		t.Fatalf("WithAuthRetryCount recharge: %v", err)
-	}
-	client, err = client.WithLanguage("en")
-	if err != nil {
-		t.Fatalf("WithLanguage recharge: %v", err)
-	}
-	return client
-}
-
-func rechargeSandboxAppIDValue() string {
-	return envOrDefault("LUMINAL_OPEN_API_APP_ID", rechargeSandboxAppID)
-}
-
-func rechargeSandboxAppSecretValue() string {
-	return envOrDefault("LUMINAL_OPEN_API_APP_SECRET", rechargeSandboxAppSecret)
 }
 
 func rechargeSandboxCardBinValue() string {

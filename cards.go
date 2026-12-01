@@ -96,6 +96,15 @@ func (a *CardsAPI) Limit(ctx context.Context, request CardIDRequest) (*CardLimit
 	return result, nil
 }
 
+// RefreshLimit requests an asynchronous refresh and returns the current stored values.
+func (a *CardsAPI) RefreshLimit(ctx context.Context, request CardIDRequest) (*CardLimitResponse, error) {
+	result := new(CardLimitResponse)
+	if err := a.client.post(ctx, cardsPath+"/limit/refresh", request, nil, true, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 // ModifyLimit updates a card limit.
 func (a *CardsAPI) ModifyLimit(ctx context.Context, request CardLimitUpdateRequest) (bool, error) {
 	return a.action(ctx, "/limit/modify", request)
